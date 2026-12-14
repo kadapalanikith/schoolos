@@ -5,6 +5,7 @@
 **Implemented:**
 - **P0** (`20261214_0001_tenancy_foundation.py`): `schools`, `audit_events`, the `app` schema, `app.current_school_id()`, RLS, app-role grants.
 - **P1** (`20261214_0002_identity_onboarding.py`): `users`, `platform_role_assignments`, `sessions`, `account_tokens`, `school_applications`, `memberships`, `invitations`, `students` (minimal), `guardian_links`, `platform_audit_events`; school lifecycle and profile columns; audit hardening; scope functions; append-only triggers. Upgrade → downgrade → upgrade verified.
+- **P1 security review** (`20261214_0003_tenant_identity_boundary.py`): `user_credentials` split out of `users`; tenant may no longer update people; `memberships.accepted_at` + `memberships_guard` trigger; composite FKs tying invitations to their membership's person/role and guardian links to parent memberships; `app.user_has_platform_role()`. Upgrade/downgrade verified with data, and on an empty database (base → head → base → head). See TD-028.
 
 Everything marked *(P2)* / *(P3)* below is still design.
 
@@ -65,13 +66,16 @@ Every request runs in a transaction that sets **transaction-local** settings wit
 
 No scope and no school means zero rows (fail closed). The app role `schoolos_app` is `NOBYPASSRLS`, owns no table, and has no `DELETE` grant on any P1 table.
 
+`app.user_has_platform_role(user)` (0003) is the same kind of boolean-only `SECURITY DEFINER` helper, used by the membership guard trigger.
+
 `app.user_is_exclusive_to_school(user, school)` is a narrow `SECURITY DEFINER` function (runs with `app.scope='platform'` internally, returns only a boolean). It lets a school admin start account recovery only for a person who belongs to no other school and holds no platform role.
 
 ### 4.1 Identity and platform (non-tenant; scope-restricted RLS)
 
 | Table | Key columns | Constraints / policy |
 |---|---|---|
-| `users` | full_name, email (lower-case), phone (E.164), login_id (students), password_hash (Argon2id), status (`invited|active|suspended`), totp_secret_enc (AES-GCM), totp_enabled_at, totp_last_step (replay guard), last_login_at, password_changed_at | unique email / phone / login_id; at least one identifier. **Read:** identity/platform scope, the user themself, or members of the current school. **Insert:** identity/platform scope or a tenant context (invitations). **Update:** same as read |
+| `users` | full_name, email (lower-case), phone (E.164), login_id (students), status (`invited|active|suspended`), last_login_at | unique email / phone / login_id; at least one identifier. **Read:** identity/platform scope, the user themself, or members of the current school. **Insert:** identity/platform scope, or a tenant context only as an un-activated invitee (`status='invited'`, `last_login_at IS NULL`). **Update:** identity/platform scope only (0003). **Delete:** not granted |
+| `user_credentials` *(0003)* | user_id (PK, FK users ON DELETE CASCADE), password_hash (Argon2id), password_changed_at, totp_secret_enc (AES-GCM), totp_enabled_at, totp_last_step (replay guard) | CHECK: TOTP secret and enrolment time are both set or both null. **Every operation:** identity/platform scope only, so no school transaction can read or write a credential. Row created on first password/TOTP set |
 | `platform_role_assignments` | user_id, role (`platform_super_admin` only), granted_by | uq(user_id, role). Writable only in platform scope; school code paths can never create one |
 | `sessions` | token_hash, previous_token_hash (refresh-reuse detection), access_token_hash, access_expires_at, client (`web|mobile`), auth_method (`password|otp`), mfa_verified_at, active_membership_id, active_school_id, platform_active, idle/absolute expiry, revoked_at/reason, ip, user_agent | only hashes stored; identity/platform scope or the owning user |
 | `account_tokens` | user_id, purpose (`activation|password_reset`), token_hash, expires_at, used_at, created_by | single use; identity/platform scope only |
@@ -86,14 +90,14 @@ Status lifecycle: **`approved`** (created atomically by the approval, setup pend
 
 | Table | Key columns | Constraints |
 |---|---|---|
-| `memberships` *(P1)* | school_id, user_id, role (`school_admin|teacher|student|parent`), status (`invited|active|suspended|revoked`), created_by, suspended_at | uq(school_id, user_id, role); uq(school_id, id) for composite FKs. Tenant RLS; identity scope sees only the current user's own rows; platform scope creates the first admin and counts members |
-| `invitations` *(P1)* | school_id, membership_id, user_id, role, token_hash, expires_at (7 days), accepted_at, revoked_at, superseded_at, sent_count | at most one open invitation per membership (partial unique index); resending supersedes the old token |
+| `memberships` *(P1)* | school_id, user_id, role (`school_admin|teacher|student|parent`), status (`invited|active|suspended|revoked`), created_by, suspended_at, accepted_at *(0003)* | uq(school_id, user_id, role); uq(school_id, id), uq(school_id, id, user_id, role), uq(school_id, id, role) as composite-FK targets. Tenant RLS; identity scope sees only the current user's own rows; platform scope creates the first admin and counts members. **`memberships_guard` trigger (0003, all scopes):** school_id/user_id/role/created_by/created_at immutable; accepted_at set only by the member (`app.current_user_id() = user_id`) or platform scope, never changed once set; non-parent rows can be `active` only when accepted; outside platform scope, no membership for a platform staff account |
+| `invitations` *(P1)* | school_id, membership_id, user_id, role, token_hash, expires_at (7 days), accepted_at, revoked_at, superseded_at, sent_count | at most one open invitation per membership (partial unique index); resending supersedes the old token. **FK (school_id, membership_id, user_id, role) → memberships** (0003): an invitation can't name another person or role |
 | `students` *(P1, minimal)* | school_id, admission_number, full_name, user_id (optional login), status | uq(school_id, admission_number). Full admissions profile arrives in P2 |
-| `guardian_links` *(P1)* | school_id, student_id, parent_membership_id, relationship, status (`pending|verified|revoked`), created_by, verified_by/at, revoked_by/at, revocation_reason | **Composite FKs** `(school_id, student_id)` and `(school_id, parent_membership_id)` make a cross-school link impossible; one live link per pair (partial unique); verified/revoked rows must name the actor and time. Parents read only `verified` links |
+| `guardian_links` *(P1)* | school_id, student_id, parent_membership_id, relationship, status (`pending|verified|revoked`), created_by, verified_by/at, revoked_by/at, revocation_reason | **Composite FKs** `(school_id, student_id)` and `(school_id, parent_membership_id, parent_role)` make a cross-school link, or a link to a non-parent membership, impossible (`parent_role` is constant `'parent'`, 0003); one live link per pair (partial unique); verified/revoked rows must name the actor and time. Parents read only `verified` links |
 | `staff_profiles` *(P2)* | school_id, membership_id, employee_code, designation, joined_on | uq(school_id, employee_code) |
 | `consents` *(P2)* | school_id, guardian_link_id, purpose, granted_at, withdrawn_at, evidence | DPDP verifiable parental consent record |
 
-**Known residual risk:** `users` is global. A tenant context may update a user who is a member of the current school, even if that person also belongs to another school. Application code changes only school-safe fields there, and credential recovery requires `app.user_is_exclusive_to_school`. A column-level split (per-school profile vs. global credentials) should be revisited in P2.
+**Shared users (resolved in 0003, TD-028):** `users` is global, so a school must not be able to change a person who also belongs elsewhere. Migration 0002 allowed it; 0003 removes every tenant write path to `users` except creating a new invitee, moves secrets to `user_credentials`, and guards memberships with a trigger. Proven by `tests/test_identity_boundary.py` under the non-owner role. Remaining by design: a school picks the display name of a brand-new invitee it creates.
 
 ### 4.4 Academic structure *(P2)*
 

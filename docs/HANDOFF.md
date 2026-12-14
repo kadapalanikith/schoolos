@@ -1,124 +1,94 @@
-# P0 Handoff
+# P1 Handoff
 
-**Phase:** P0 (Product foundation) · **Date:** 2026-12-14 · **State:** complete, awaiting review. **P1 has not been started.**
-**Git:** initial commit on `main` (`chore: establish SchoolOS P0 foundation`); remote `origin` = `https://github.com/kadapalanikith/schoolos.git`. **Not pushed** (awaiting approval).
+**Phase:** P1 (accounts, tenancy, school onboarding) · **Date:** 2026-12-14 · **State:** implementation complete, **awaiting review**. **P2 has not been started.**
+**Git:** branch `feat/p1-identity-school-infrastructure` off `main` (`495bcdf`, P0, pushed). P1 commits `c1945c0`, `50f0ed4`, `39d10e8` and the final commit `feat: complete P1 identity and school infrastructure` (security review + documentation). **Nothing is pushed; `main` is unchanged.**
 
----
+Full report: [PHASE_P1_COMPLETION_REPORT.md](./PHASE_P1_COMPLETION_REPORT.md). Status table: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md). Evidence: [TESTING_REPORT.md](./TESTING_REPORT.md).
 
-## 1. Work completed
+## 1. What P1 delivers
 
-The P0 scope covers research, brand, design system, architecture, documentation and four running foundations (marketing, web, mobile, API), all verified. See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) for the line-by-line status.
+- **Identity:** global users (TD-019) with per-school memberships; credentials in a separate identity-scope-only table (TD-028).
+- **Auth:** Argon2id passwords, TOTP MFA for platform and school admins, parent phone OTP, web cookie sessions with CSRF, mobile rotating refresh tokens, invitation / activation / reset / admin recovery, session management.
+- **Onboarding:** public application → platform review → school `approved` → setup → `active`; suspend/reactivate.
+- **Authorization:** central RBAC registry, deny by default, route-enumeration test; RLS on every table with transaction-local scopes; membership guard trigger.
+- **People:** staff/parent invitations, student records (minimal) with school-issued logins, guardian links (pending → verified → revoked); parents see only verified children.
+- **Audit:** append-only school and platform trails enforced by triggers.
+- **Clients:** web (all flows), marketing (registration + status), mobile (sign-in, parent children, read-only admin lists).
 
-## 2. Files and applications created
+## 2. Changes made in the final P1 session (security review)
 
-```
-apps/marketing     Next.js public site            (port 3100)
-apps/web           Next.js authenticated app      (port 3200)
-apps/mobile        Expo app (Android/iOS)
-apps/api           FastAPI + Alembic + tests      (port 8000)
-packages/tokens    design tokens (TS + CSS) + WCAG contrast tests
-packages/ui        17 web component modules (Radix + Tailwind)
-packages/types     roles, permissions, navigation IA, API types + tests
-packages/api-client typed HTTP client + tests
-packages/config    tsconfig bases
-scripts/brand      brand asset generator + verifier
-assets/branding    77 generated brand files
-infrastructure/    docker (compose, init.sql, api.Dockerfile), deployment (AWS plan), monitoring plan
-docs/              specification, architecture, DB, security, roadmap, status, testing, decisions, research, branding
-.github/workflows/ci.yml
-```
+1. **Migration `0003` — tenant ↔ global identity boundary** (TD-028). Fixes a real cross-school account-takeover path in 0002 (a school could update the email/password hash/MFA/status of a person shared with another school and read their credential columns, and could repoint or re-role memberships).
+2. **Per-school acceptance** (`memberships.accepted_at`) for reactivation and recovery.
+3. **SMS spend guard** (TD-029) and invite-time rejection of unsupported parent numbers.
+4. **Baseline CSP** on web, marketing and API (TD-032).
+5. **Dependency audit** job in CI (TD-031).
+6. Docs: TD-019–032, security requirements, database design, roles, MSG91 config, testing report, status, this handoff, completion report.
 
-## 3. Architecture implemented
-
-- pnpm monorepo (hoisted layout for Expo) plus a uv-managed Python API.
-- **Multi-tenancy foundation:** `schools` and `audit_events` with PostgreSQL RLS (ENABLE + FORCE, USING + WITH CHECK), a fail-closed `app.current_school_id()`, transaction-scoped tenant context, a non-owner `schoolos_app` role, and append-only audit grants. **Proven by 5 integration tests against real PostgreSQL.**
-- API foundation: config validators, JSON logging, request IDs, error envelope, security headers, health and readiness.
-- Shared IA: one navigation definition drives the web sidebar and the mobile tabs for all five roles.
-
-## 4. Libraries and skills evaluated and selected
-
-| Area | Selected | Rejected or deferred (reason) |
-|---|---|---|
-| Web UI | Tailwind v4, Radix (`radix-ui`), shadcn/ui pattern in-repo, CVA, tailwind-merge, lucide-react | Base UI (deferred, TD-005), Aceternity / Magic UI (decorative, weight, TD-006), Motion (CSS sufficient, TD-006) |
-| Mobile UI | StyleSheet + `@schoolos/tokens`, lucide-react-native, react-native-svg, Expo Google Fonts | NativeWind (v5 still RC), Tamagui / Gluestack (weight, lock-in) |
-| Lint/format | ESLint 9 + Prettier | Biome (binary blocked on dev machine, TD-009) |
-| TypeScript | 6.0 | 7.0 (no JS API yet, TD-010) |
-| Backend | FastAPI, SQLAlchemy 2 async, asyncpg, Alembic, pydantic-settings, redis | — |
-| Brand tooling | resvg-js, opentype.js, Bricolage Grotesque (OFL) | — |
-
-**Skills:** no UI/UX Pro Max, design or image-generation skills are installed in this environment, so UI/UX Pro Max was evaluated as a reference only (see `UI_LIBRARY_EVALUATION.md`). Two research subagents produced the research documents. Brand assets are deterministic vector code (TD-014).
-
-## 5. Branding and icon assets
-
-The "Day Grid" symbol (three timetable cells plus a marigold circle), the Bricolage Grotesque wordmark outlined to paths, and the "Chalkboard & Marigold" palette. Delivered as horizontal, vertical and symbol lockups in light, dark, mono and mono-white (SVG + PNG); an iOS AppIcon.appiconset; Android adaptive foreground, background, monochrome, legacy mipmaps (5 densities) and a Play Store icon; favicon.ico (16/32/48) and SVG; PWA icons including maskable; Apple touch icon; and an OG image (1200×630). All are integrated into the three apps. See [branding/BRAND_GUIDELINES.md](./branding/BRAND_GUIDELINES.md).
-
-## 6–8. Surface status
-
-- **Marketing:** complete foundation; builds statically (10 routes); responsive with no horizontal overflow at 390 px or 1440 px; light and dark; no console errors; working attendance demo. Forms use `mailto:` (honest, no backend).
-- **Web:** foundation, app shell, role previews (30 SSG routes), design-system page; builds; responsive; light and dark. **No sign-in yet (P1).**
-- **Mobile:** foundation; expo-doctor 20/20; Android and iOS Hermes bundles compile (5.3 MB each). **Not yet run on a device or emulator.**
-
-## 9. How to run locally
+## 3. How to run locally
 
 ```bash
 pnpm install
 docker compose -f infrastructure/docker/docker-compose.yml up -d --wait     # Postgres :5442, Redis :6389
 
-cd apps/api && cp .env.example .env && uv sync && uv run alembic upgrade head
-uv run uvicorn app.main:app --reload --port 8000                          # http://localhost:8000/docs
+cd apps/api && cp .env.example .env
+uv run --no-sync python -m alembic upgrade head                            # → 0003
+uv run --no-sync python -m uvicorn app.main:app --reload --port 8000
+uv run --no-sync python -m app.cli create-platform-admin --email you@example.com --name "Your Name"   # prints a one-time activation link
 cd ../..
+pnpm dev:marketing        # http://localhost:3100  (/register)
+pnpm dev:web              # http://localhost:3200  (/login)
+pnpm dev:mobile
+```
 
-pnpm dev:marketing        # http://localhost:3100
-pnpm dev:web              # http://localhost:3200  (/design-system, /preview/teacher, …)
-pnpm dev:mobile           # Expo: press a / i, or scan the QR code with Expo Go
+### Tests
+
+```bash
+cd apps/api
+export SCHOOLOS_DATABASE_URL=postgresql+asyncpg://schoolos_app:schoolos_app_dev@localhost:5442/schoolos
+export SCHOOLOS_MIGRATION_DATABASE_URL=postgresql+asyncpg://schoolos:schoolos_dev@localhost:5442/schoolos
+export SCHOOLOS_REDIS_URL=redis://localhost:6389/15
+uv run --no-sync python -m pytest -q          # 138 tests; without the exports, DB tests fail/skip
+cd ../.. && pnpm lint && pnpm typecheck && pnpm test
+# E2E: API + web + marketing running; SCHOOLOS_SECRET_KEY must equal the API's key
+pnpm e2e
 ```
 
 ### Local environment notes
 
-This machine's **Windows Application Control** blocks some unsigned native executables. Workarounds used (CI and Docker are unaffected):
+- **Windows Application Control** blocks unsigned executables (uv venv launcher, `.exe` shims, SQLAlchemy C extension, Biome). Use `python -m venv .venv`, pure-Python SQLAlchemy (`DISABLE_SQLALCHEMY_CEXT=1 uv pip install --reinstall --no-binary sqlalchemy "sqlalchemy[asyncio]"`) and `uv run --no-sync python -m <tool>`. CI and Docker are unaffected.
+- **Docker Desktop** is installed per-user (`%LOCALAPPDATA%\Programs\DockerDesktop`) and must be started before the compose services.
+- Ports: 3100 marketing, 3200 web, 8000 API, 5442 Postgres, 6389 Redis.
 
-```bash
-cd apps/api
-rm -rf .venv && python -m venv .venv          # signed launcher instead of uv's
-uv sync
-DISABLE_SQLALCHEMY_CEXT=1 uv pip install --reinstall --no-binary sqlalchemy "sqlalchemy[asyncio]"
-# then invoke tools as modules, without re-syncing:
-uv run --no-sync python -m pytest -v -rs
-uv run --no-sync python -m ruff check .
-uv run --no-sync python -m mypy app
-uv run --no-sync python -m alembic upgrade head
-uv run --no-sync python -m uvicorn app.main:app --reload --port 8000
-```
+## 4. Environment variables added in P1
 
-To run the RLS tests, export `SCHOOLOS_DATABASE_URL`, `SCHOOLOS_MIGRATION_DATABASE_URL` and `SCHOOLOS_REDIS_URL` (values in `apps/api/.env.example`). Without them the DB tests **skip and say so**.
-
-Ports 3000, 5432 and 6379 are used by another local project on this machine, so SchoolOS uses 3100, 3200, 5442 and 6389 (overridable via `SCHOOLOS_PG_PORT`, `SCHOOLOS_REDIS_PORT` and `SCHOOLOS_API_PORT`).
-
-## 10. Verification commands and results
-
-See [TESTING_REPORT.md](./TESTING_REPORT.md). Summary: lint ✅, typecheck (7 projects) ✅, JS tests 77/77 ✅, API tests 14/14 ✅ (including 5 RLS tests on real PostgreSQL), ruff and mypy strict ✅, marketing and web builds ✅, expo-doctor 20/20 ✅, Android and iOS bundles ✅, brand verification 17/17 ✅, visual QA (20 screenshots, 0 console errors, 0 horizontal overflow), API Docker image builds and runs as non-root ✅.
-
-## 11. Visual evidence
-
-`docs/assets/screenshots/`: marketing desktop (full page) and mobile dark, the attendance demo after interaction, the design system in dark mode, and the teacher workspace on mobile (light) and desktop (dark).
+| Variable | Default | Notes |
+|---|---|---|
+| `SCHOOLOS_SECRET_KEY` | dev placeholder | ≥ 32 chars, unique, required in production; root for token hashes, OTP MACs, CSRF, TOTP encryption |
+| `SCHOOLOS_WEB_APP_URL` | `http://localhost:3200` | base for invitation/activation/reset links |
+| `SCHOOLOS_COOKIE_SECURE` / `SCHOOLOS_COOKIE_DOMAIN` | `true` / unset | |
+| `SCHOOLOS_WEB_SESSION_IDLE_MINUTES` / `_ABSOLUTE_HOURS` | 120 / 12 | |
+| `SCHOOLOS_MOBILE_SESSION_IDLE_DAYS` / `_ABSOLUTE_DAYS` / `SCHOOLOS_MOBILE_ACCESS_TOKEN_MINUTES` | 30 / 90 / 15 | |
+| `SCHOOLOS_TRUSTED_PROXIES` | `["127.0.0.1","::1"]` | X-Forwarded-For trust |
+| `SCHOOLOS_SMS_PROVIDER` | `development` | `msg91` in production (development refused) |
+| `SCHOOLOS_MSG91_AUTH_KEY`, `_SENDER_ID`, `_TEMPLATES`, `_BASE_URL`, `_TIMEOUT_SECONDS` | — | see `docs/integrations/SMS_PROVIDER_MSG91.md` |
+| `SCHOOLOS_SMS_ALLOWED_COUNTRY_CODES` | `["91"]` | **new (0003 session)** spend guard |
+| `SCHOOLOS_SMS_HOURLY_BUDGET` / `SCHOOLOS_SMS_DAILY_BUDGET` | 500 / 3000 | **new** global SMS caps |
+| `SCHOOLOS_EMAIL_PROVIDER` | `development` | `development` refused in production; `disabled` shows one-time links to admins |
+| Web/marketing `SCHOOLOS_API_URL` | `http://127.0.0.1:8000` | target of the same-origin `/api/v1` rewrite |
+| E2E: `E2E_API_URL`, `E2E_WEB_URL`, `E2E_MARKETING_URL`, `E2E_SHOTS_DIR`, `E2E_BROWSER_CHANNEL`, `E2E_HEADED` | | test runner only |
 
 ## Known issues
 
-1. **No production domain or contact email.** The marketing site uses the placeholder `hello@schoolos.example` (set `NEXT_PUBLIC_CONTACT_EMAIL` and `NEXT_PUBLIC_SITE_URL`).
-2. **Mobile app not exercised on a device or emulator.** Only config validation and bundle compilation were verified. Run `pnpm dev:mobile` on an Android device or emulator before P1 mobile work.
-3. **Registration and contact forms** open the email client; real registration is P1.
-4. **Privacy page is a draft;** a DPDP legal review is required before any real student data.
-5. **Local-only Windows workarounds** (venv launcher, pure-Python SQLAlchemy, ESLint instead of Biome).
-6. **CI workflow not yet run on GitHub** (no commits or pushes made). It mirrors the commands verified locally.
-7. `pnpm peers check` reports one unmet peer: `@react-native/metro-config` 0.89.0 installed where `@react-native/community-cli-plugin@0.88.2` wants 0.88.2 (pulled in by Expo tooling). expo-doctor passes and both native bundles compile; re-check at the next Expo patch release.
-8. `pnpm add` hung twice in this environment after writing `package.json`, while `pnpm install` worked normally. If it recurs, edit `package.json` and run `pnpm install`.
+1. **Production SMS is not verified.** Only the development outbox and a mocked MSG91 transport were exercised. DLT registration, template approval and staging verification are pending.
+2. **No production email provider** (TD-025); one-time links are shown to admins when email can't be delivered.
+3. **Mobile app not run on a device or emulator** (typecheck + Android bundle only).
+4. **CI not run on GitHub** (nothing pushed), including the new dependency-audit job.
+5. Breached-password check, nonce-based CSP, step-up re-authentication, Dependabot/Renovate: **required before production** (completion report §10).
+6. 5 moderate `pnpm audit` findings in mobile build tooling (TESTING_REPORT).
+7. API client is hand-written, not generated from OpenAPI.
+8. Privacy policy still a draft; DPDP legal review needed before real student data.
+9. No production domain/contact email (placeholders).
 
-## Deferred requirements
+## Next step
 
-Authentication, authorization enforcement, school onboarding (P1); all operational modules (P2–P3); worker library selection (P2); CSP with nonces (P1); i18n and Telugu (P3); E2E tests, IaC, monitoring and penetration testing (P4); motion library (only if needed).
-
-## 14. Recommended next phase: P1
-
-1. Approve and make the initial commit; add the GitHub remote; let CI run.
-2. ~~Decide the parent sign-in method and SMS provider~~ **Decided 2026-12-14:** phone + OTP (TD-017) and MSG91 behind a provider abstraction (TD-018). Start DLT registration early, because approvals take time.
-3. Build P1 per [DEVELOPMENT_ROADMAP.md](./DEVELOPMENT_ROADMAP.md): users and sessions, school applications and approval, memberships and roles, the permission dependency with matrix tests, a per-table RLS test helper, sign-in on web and mobile, and the OpenAPI-generated client.
+On approval: push the feature branch, let CI run, then merge to `main`. P2 starts only when requested.

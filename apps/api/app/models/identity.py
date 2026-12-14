@@ -31,6 +31,8 @@ RELATIONSHIPS = ("mother", "father", "guardian", "grandparent", "other")
 
 class User(InsertOnlyIdMixin, TimestampMixin, Base):
     """A person. Global (no school_id). Access to school data comes only from memberships.
+    Written only from the identity/platform scopes; a school may insert an un-activated
+    invitee but never update a person (migration 0003). Credentials: UserCredential.
 
     Inserted without RETURNING (client-side id): a school creating a new member cannot
     see the user row until the membership exists, by design of the users RLS policy."""
@@ -49,13 +51,30 @@ class User(InsertOnlyIdMixin, TimestampMixin, Base):
     login_id: Mapped[str | None] = mapped_column(
         String(80), unique=True
     )  # school-issued (students)
-    password_hash: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(12), nullable=False, server_default="invited")
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserCredential(TimestampMixin, Base):
+    """Secrets for a global user (migration 0003). Readable and writable only from the
+    identity and platform database scopes — never inside a school (tenant) transaction,
+    so no school can see or change a credential used at another school."""
+
+    __tablename__ = "user_credentials"
+    __table_args__ = (
+        CheckConstraint(
+            "(totp_secret_enc IS NULL) = (totp_enabled_at IS NULL)", name="totp_consistent"
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    password_hash: Mapped[str | None] = mapped_column(Text)
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     totp_secret_enc: Mapped[str | None] = mapped_column(Text)
     totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     totp_last_step: Mapped[int | None] = mapped_column(Integer)
-    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PlatformRoleAssignment(IdMixin, TimestampMixin, Base):
@@ -129,12 +148,18 @@ class AccountToken(IdMixin, TimestampMixin, Base):
 
 
 class Membership(IdMixin, TimestampMixin, TenantScopedMixin, Base):
-    """A user's role in one school — the unit of authorization."""
+    """A user's role in one school — the unit of authorization.
+
+    Guarded by the `memberships_guard` trigger (migration 0003): school_id, user_id and role
+    are immutable; accepted_at is set only by the member (or the platform scope) and never
+    changes; a non-parent membership is 'active' only once accepted."""
 
     __tablename__ = "memberships"
     __table_args__ = (
         UniqueConstraint("school_id", "user_id", "role"),
         UniqueConstraint("school_id", "id"),  # target for tenant-safe composite FKs
+        UniqueConstraint("school_id", "id", "user_id", "role"),  # invitations FK
+        UniqueConstraint("school_id", "id", "role"),  # guardian_links FK (parent role)
         CheckConstraint(f"role IN {SCHOOL_ROLE_VALUES!r}", name="role_valid"),
         CheckConstraint(f"status IN {MEMBERSHIP_STATUSES!r}", name="status_valid"),
         Index("ix_memberships_user_id", "user_id"),
@@ -147,6 +172,7 @@ class Membership(IdMixin, TimestampMixin, TenantScopedMixin, Base):
     status: Mapped[str] = mapped_column(String(12), nullable=False, server_default="invited")
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Invitation(IdMixin, TimestampMixin, TenantScopedMixin, Base):
@@ -155,7 +181,14 @@ class Invitation(IdMixin, TimestampMixin, TenantScopedMixin, Base):
     __tablename__ = "invitations"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["school_id", "membership_id"], ["memberships.school_id", "memberships.id"]
+            ["school_id", "membership_id", "user_id", "role"],
+            [
+                "memberships.school_id",
+                "memberships.id",
+                "memberships.user_id",
+                "memberships.role",
+            ],
+            name="fk_invitations_school_id_memberships",
         ),
         Index("ix_invitations_membership", "school_id", "membership_id"),
     )
@@ -198,8 +231,11 @@ class GuardianLink(IdMixin, TimestampMixin, TenantScopedMixin, Base):
     __table_args__ = (
         ForeignKeyConstraint(["school_id", "student_id"], ["students.school_id", "students.id"]),
         ForeignKeyConstraint(
-            ["school_id", "parent_membership_id"], ["memberships.school_id", "memberships.id"]
+            ["school_id", "parent_membership_id", "parent_role"],
+            ["memberships.school_id", "memberships.id", "memberships.role"],
+            name="fk_guardian_links_school_id_memberships",
         ),
+        CheckConstraint("parent_role = 'parent'", name="parent_role_valid"),
         CheckConstraint(f"status IN {GUARDIAN_STATUSES!r}", name="status_valid"),
         CheckConstraint(f"relationship IN {RELATIONSHIPS!r}", name="relationship_valid"),
         CheckConstraint(
@@ -219,6 +255,8 @@ class GuardianLink(IdMixin, TimestampMixin, TenantScopedMixin, Base):
 
     student_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     parent_membership_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    # Constant 'parent': part of the composite FK so a link can only target a parent membership.
+    parent_role: Mapped[str] = mapped_column(String(20), nullable=False, default="parent")
     relationship: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(10), nullable=False, server_default="pending")
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))

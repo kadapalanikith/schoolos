@@ -34,6 +34,11 @@ class RequestContextMiddleware:
             if message["type"] == "http.response.start":
                 status_code = message["status"]
                 headers = message.setdefault("headers", [])
+                if not scope["path"].startswith(("/docs", "/openapi.json")):
+                    # JSON API: nothing may execute or be framed (docs UI is dev-only).
+                    headers.append(
+                        (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'")
+                    )
                 headers.extend(
                     [
                         (b"x-request-id", request_id.encode()),

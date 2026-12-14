@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
 from sqlalchemy import select, update
 
-from app.auth import cookies, otp, service
+from app.auth import cookies, credentials, otp, service
 from app.auth import mfa as mfa_state
 from app.auth.principal import Principal, get_principal, get_principal_optional
 from app.auth.sessions import (
@@ -180,11 +180,12 @@ async def mfa_enroll_confirm(body: MfaVerify, request: Request, response: Respon
     async with scoped_session(scope="identity") as db:
         user = await db.get(User, pending.user_id)
         assert user is not None
-        if user.totp_enabled_at is not None:
+        cred = await credentials.for_write(db, user.id)
+        if cred.totp_enabled_at is not None:
             raise AppError("mfa_already_enabled", "Two-step verification is already set up.", 409)
-        user.totp_secret_enc = encrypt_secret(secret, f"totp:{user.id}")
-        user.totp_enabled_at = datetime.now(UTC)
-        user.totp_last_step = step
+        cred.totp_secret_enc = encrypt_secret(secret, f"totp:{user.id}")
+        cred.totp_enabled_at = datetime.now(UTC)
+        cred.totp_last_step = step
         record_platform(
             db,
             actor=Actor(user_id=user.id, ip=client_ip(request)),
@@ -237,12 +238,16 @@ async def _deliver_otp(phone: str, code: str, challenge_id: str) -> None:
             correlation_id=challenge_id,
         )
     )
+    guarded = result.error_code in ("budget_exhausted", "destination_not_allowed")
+    if guarded:
+        # Operational alert: the spend guard refused a message (see integrations/sms/guard.py).
+        log.warning("sms_guard_refused", extra={"ctx": {"reason": result.error_code}})
     await record_platform_now(
         actor=Actor(user_id=None),
         action="auth.otp.delivery",
         entity_type="sms",
         entity_id=challenge_id,
-        outcome="success" if result.accepted else "failure",
+        outcome="success" if result.accepted else ("denied" if guarded else "failure"),
         metadata={
             "provider": result.provider,
             "error_code": result.error_code,
@@ -454,7 +459,9 @@ async def revoke_one(
 # ---- invitations --------------------------------------------------------------------------------
 
 
-async def _open_invitation(token: str) -> tuple[Invitation, User, School]:
+async def _open_invitation(token: str) -> tuple[Invitation, User, School, str | None]:
+    """Returns the open invitation, the invitee, the school and the invitee's current
+    password hash (None for a person who has never set a password)."""
     now = datetime.now(UTC)
     async with scoped_session(scope="identity") as db:
         inv = (
@@ -481,7 +488,8 @@ async def _open_invitation(token: str) -> tuple[Invitation, User, School]:
                 "This invitation link is invalid or has expired. Ask your school for a new one.",
                 404,
             )
-        return inv, user, school
+        cred = await credentials.get(db, user.id)
+        return inv, user, school, (cred.password_hash if cred else None)
 
 
 @router.get("/invitations/{token}", response_model=InvitationPreview)
@@ -489,13 +497,13 @@ async def preview_invitation(token: str, request: Request) -> InvitationPreview:
     limited = await ratelimit.hit("invite_lookup_ip", client_ip(request), 60, 3600)
     if not limited.allowed:
         raise service.TooManyAttempts(limited.retry_after)
-    inv, user, school = await _open_invitation(token)
+    inv, user, school, password_hash = await _open_invitation(token)
     return InvitationPreview(
         school_name=school.name,
         role=inv.role,
         full_name=user.full_name,
         email_masked=mask_email(user.email) if user.email else None,
-        requires_new_password=user.password_hash is None,
+        requires_new_password=password_hash is None,
         expires_at=inv.expires_at,
     )
 
@@ -506,10 +514,10 @@ async def accept_invitation(body: AcceptInvitation, request: Request) -> StatusM
     limited = await ratelimit.hit("invite_accept_ip", ip, 20, 3600)
     if not limited.allowed:
         raise service.TooManyAttempts(limited.retry_after)
-    inv, user, _school = await _open_invitation(body.token)
-    if user.password_hash is None:
+    inv, user, _school, password_hash = await _open_invitation(body.token)
+    if password_hash is None:
         _weak(body.password)
-    elif not verify_password(user.password_hash, body.password):
+    elif not verify_password(password_hash, body.password):
         # Existing account: the holder must prove they own it (prevents takeover via a
         # mistyped or malicious invitation to someone else's email).
         raise AppError(
@@ -534,6 +542,13 @@ async def accept_invitation(body: AcceptInvitation, request: Request) -> StatusM
                 "This invitation link is invalid or has expired. Ask your school for a new one.",
                 404,
             )
+        # Runs as the invitee (app.current_user_id = user.id): the memberships_guard trigger
+        # lets only the member themself record acceptance.
+        await db.execute(
+            update(Membership)
+            .where(Membership.id == inv.membership_id, Membership.accepted_at.is_(None))
+            .values(accepted_at=now)
+        )
         await db.execute(
             update(Membership)
             .where(Membership.id == inv.membership_id, Membership.status == "invited")
@@ -551,9 +566,10 @@ async def accept_invitation(body: AcceptInvitation, request: Request) -> StatusM
     async with scoped_session(scope="identity") as db:
         u = await db.get(User, user.id)
         assert u is not None
-        if u.password_hash is None:
-            u.password_hash = hash_password(body.password)
-            u.password_changed_at = now
+        cred = await credentials.for_write(db, u.id)
+        if cred.password_hash is None:
+            cred.password_hash = hash_password(body.password)
+            cred.password_changed_at = now
         if u.status == "invited":
             u.status = "active"
     return StatusMessage(status="accepted", message="Your account is ready. Sign in to continue.")
@@ -582,8 +598,9 @@ async def _use_account_token(token: str, purpose: str, password: str, ip: str) -
         assert user is not None
         if user.status == "suspended":
             raise AppError("token_invalid", "This link is invalid or has expired.", 404)
-        user.password_hash = hash_password(password)
-        user.password_changed_at = now
+        cred = await credentials.for_write(db, user.id)
+        cred.password_hash = hash_password(password)
+        cred.password_changed_at = now
         if user.status == "invited":
             user.status = "active"
         await revoke_all_for_user(db, user.id, f"{purpose}_completed")
@@ -635,7 +652,11 @@ async def forgot_password(body: ForgotPassword, request: Request) -> StatusMessa
     )
     async with scoped_session(scope="identity") as db:
         user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
-        if user is None or user.status != "active" or user.password_hash is None:
+        if (
+            user is None
+            or user.status != "active"
+            or not await credentials.has_password(db, user.id)
+        ):
             return reply
         token = new_token()
         db.add(
@@ -678,12 +699,15 @@ async def change_password(
     async with scoped_session(scope="identity", user_id=principal.user_id) as db:
         user = await db.get(User, principal.user_id)
         assert user is not None
-        if user.password_hash is None or not verify_password(
-            user.password_hash, body.current_password
+        cred = await credentials.get(db, user.id, for_update=True)
+        if (
+            cred is None
+            or cred.password_hash is None
+            or not verify_password(cred.password_hash, body.current_password)
         ):
             raise AppError("invalid_credentials", "Your current password is incorrect.", 401)
-        user.password_hash = hash_password(body.new_password)
-        user.password_changed_at = datetime.now(UTC)
+        cred.password_hash = hash_password(body.new_password)
+        cred.password_changed_at = datetime.now(UTC)
         revoked = await revoke_all_for_user(
             db, user.id, "password_changed", except_session=principal.session_id
         )

@@ -10,7 +10,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import ColumnElement, func, or_, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal, require
@@ -22,6 +22,7 @@ from app.core.rbac import PASSWORD_ROLES, Role, can_grant
 from app.core.security import mask_email, mask_phone, new_token, token_hash
 from app.db.session import scoped_session
 from app.integrations import email as email_delivery
+from app.integrations.sms import guard as sms_guard
 from app.models import (
     AccountToken,
     AuditEvent,
@@ -242,6 +243,12 @@ async def invite_member(
     )
     if not limited.allowed:
         raise AppError("too_many_attempts", "Too many invitations today. Try again tomorrow.", 429)
+    if role == Role.PARENT and body.phone and not sms_guard.destination_allowed(body.phone):
+        raise AppError(
+            "phone_not_supported",
+            "Sign-in codes can only be sent to mobile numbers in supported countries (India).",
+            422,
+        )
     email = str(body.email).lower() if body.email else None
     existing = (
         await _find_user_global(email=email) if email else await _find_user_global(phone=body.phone)
@@ -298,6 +305,13 @@ async def invite_member(
         raise AppError(
             "member_exists", "This person already has that role in your school.", 409
         ) from exc
+    except DBAPIError as exc:
+        # memberships_guard: e.g. a platform staff account cannot be added by a school.
+        if getattr(exc.orig, "sqlstate", None) == "42501":
+            raise AppError(
+                "member_not_allowed", "This person can't be added to your school.", 409
+            ) from exc
+        raise
     delivered = False
     if issued is not None:
         delivered = await invitations.deliver(
@@ -379,7 +393,10 @@ async def reactivate_member(
         m, u = await _load_member(db, principal, membership_id)
         if m.status != "suspended":
             raise AppError("invalid_transition", f"A {m.status} member can't be reactivated.", 409)
-        accepted = m.role == "parent" or u.password_hash is not None
+        # Per-school acceptance, not the person's global account state: someone who has a
+        # password from another school but never accepted *this* school's invitation goes
+        # back to 'invited' (the memberships_guard trigger enforces the same rule).
+        accepted = m.role == "parent" or m.accepted_at is not None
         m.status, m.suspended_at = ("active" if accepted else "invited"), None
         record_tenant(
             db,
@@ -501,7 +518,7 @@ async def start_recovery(
     belong only to this school. Signs the person out everywhere."""
     async with tenant(principal) as db:
         m, u = await _load_member(db, principal, membership_id)
-        if m.role not in ("teacher", "student") or m.status != "active" or u.password_hash is None:
+        if m.role not in ("teacher", "student") or m.status != "active" or m.accepted_at is None:
             raise AppError(
                 "recovery_not_available",
                 "Account recovery is available for active teachers and students.",

@@ -7,6 +7,7 @@ from app.models.identity import (
     PlatformRoleAssignment,
     Student,
     User,
+    UserCredential,
 )
 from app.models.tenancy import AuditEvent, PlatformAuditEvent, School, SchoolApplication
 
@@ -23,4 +24,5 @@ __all__ = [
     "SchoolApplication",
     "Student",
     "User",
+    "UserCredential",
 ]

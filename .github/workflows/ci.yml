@@ -72,3 +72,23 @@ jobs:
       - run: uv run mypy app
       - run: uv run alembic upgrade head
       - run: uv run pytest -v -rs
+
+  dependency-audit:
+    name: Dependency audit — pnpm audit, pip-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # Fails on high/critical advisories. Moderate findings are reviewed in
+      # docs/TESTING_REPORT.md (P1: 5 moderate, mobile build-time transitive only).
+      - run: pnpm audit --audit-level high
+      - uses: astral-sh/setup-uv@v6
+      - name: pip-audit (API lockfile)
+        working-directory: apps/api
+        run: |
+          uv export --frozen --no-dev --no-hashes -o requirements-audit.txt
+          uvx pip-audit -r requirements-audit.txt --disable-pip --no-deps

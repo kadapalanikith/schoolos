@@ -1,6 +1,6 @@
 # User Roles and Permissions
 
-**Status:** P0 design. Role and permission constants are implemented in `packages/types/src/roles.ts` (client-side shaping only). **Server-side enforcement is built in P1.**
+**Status:** Built in P1. Server registry `apps/api/app/core/rbac.py`, mirrored in `packages/types/src/roles.ts` (client-side shaping only); parity is tested.
 
 ## 1. Model
 
@@ -9,14 +9,17 @@ User (a person, global)
  └─ Membership (user × school × role)   ← authorization is granted here
       ├─ school_id
       ├─ role: school_admin | teacher | student | parent
-      └─ status: invited | active | suspended
-PlatformRole (user × platform_admin)    ← separate, never tied to a school
+      ├─ status: invited | active | suspended | revoked
+      └─ accepted_at: set only by the person themself (or platform scope)
+PlatformRole (user × platform_super_admin) ← separate, never tied to a school
 GuardianLink (parent membership × student, relationship, verified_at)
 TeachingAssignment (teacher membership × section × subject × academic_year)
 ```
 
 - A **user** can hold several memberships: a teacher who is also a parent at the same school has two; a parent with children in two schools has two.
 - Every request runs under exactly one **active membership**. The server resolves `school_id` and `role` from the authenticated session and the membership record. **A `school_id` sent by a client is never trusted.** At most it selects among the user's own memberships, and it is validated.
+- **Role changes:** a membership's school, person and role are immutable (database trigger, TD-028). To change a role, revoke the membership and invite the person with the new role; to grant an additional role, add a second membership. A school can't create a membership for a platform staff account, and can't activate a membership on the person's behalf: a staff/student membership becomes `active` only when the person accepts the invitation (an existing user proves it with their current password). Parent memberships are active on creation; parent data access still requires a **verified** guardian link.
+- A school can **never modify a person's global identity** (name, email, phone, status, password, MFA), even for its own members, because that person may belong to other schools (TD-028).
 - Platform administrators have **no implicit access to school data**. Support access to a tenant ("break-glass") requires an explicit, time-limited, reason-logged grant that is visible to the school (P1/P4).
 
 ## 2. Roles
@@ -70,7 +73,7 @@ Invariants (unit-tested in `packages/types/test/navigation.test.ts`):
 2. **Membership resolution:** active membership loaded server-side; school must be `active`.
 3. **Permission check:** a FastAPI dependency `require(permission)` against the role.
 4. **Scope check:** resource-level (assigned section, verified guardian link, self).
-5. **Database RLS:** `app.current_school_id` set per transaction; policies reject cross-tenant rows even if layers 1–4 have a bug (built and tested in P0).
+5. **Database RLS and triggers:** `app.current_school_id` / `app.current_user_id` / `app.scope` set per transaction; policies reject cross-tenant rows, and the membership guard trigger rejects identity/role tampering, even if layers 1–4 have a bug (built and tested in P0/P1).
 6. **Audit:** sensitive actions write to `audit_events` (append-only).
 
 ## 5. Sensitive actions that must be audited

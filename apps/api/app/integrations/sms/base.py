@@ -10,6 +10,8 @@ SmsErrorCode = Literal[
     "auth_failed",
     "rate_limited",
     "provider_unavailable",
+    "destination_not_allowed",  # guard: country code not in the allow-list
+    "budget_exhausted",  # guard: global hourly/daily SMS budget reached
     "unknown",
 ]
 

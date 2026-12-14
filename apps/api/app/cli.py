@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
+from app.auth import credentials
 from app.core.config import get_settings
 from app.core.security import new_token, token_hash
 from app.db.session import dispose_engine, scoped_session
@@ -39,7 +40,7 @@ async def create_platform_admin(email: str, name: str) -> str:
         ).scalar_one_or_none()
         if exists is None:
             db.add(PlatformRoleAssignment(user_id=user.id, role="platform_super_admin"))
-        purpose = "activation" if user.password_hash is None else "password_reset"
+        purpose = "password_reset" if await credentials.has_password(db, user.id) else "activation"
         db.add(
             AccountToken(
                 user_id=user.id,

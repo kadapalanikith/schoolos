@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # template_key -> MSG91 SMS template ID (the DLT-mapped template in the MSG91 panel).
     msg91_templates: dict[str, str] = Field(default_factory=dict)
     msg91_timeout_seconds: float = 8.0
+    # Spend protection for every SMS (app/integrations/sms/guard.py).
+    sms_allowed_country_codes: list[str] = Field(default_factory=lambda: ["91"])
+    sms_hourly_budget: int = Field(default=500, ge=1)
+    sms_daily_budget: int = Field(default=3000, ge=1)
 
     # --- Email -------------------------------------------------------------------------
     # "development": messages go to a Redis outbox; "disabled": nothing is sent and

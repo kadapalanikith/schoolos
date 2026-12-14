@@ -30,6 +30,13 @@ def app():  # type: ignore[no-untyped-def]
 
 @pytest.fixture(scope="session", autouse=True)
 async def _close_shared_resources() -> AsyncIterator[None]:
+    # The SMS spend guard's global counters persist in Redis; start each run with a fresh
+    # budget so repeated local runs don't trip it.
+    from app.core import ratelimit
+    from app.integrations.sms.guard import BUDGET_IDENTITY
+
+    for name in ("sms_budget_hour", "sms_budget_day"):
+        await ratelimit.clear(name, BUDGET_IDENTITY)
     yield
     from app.core.redis import close_redis
     from app.db.session import dispose_engine

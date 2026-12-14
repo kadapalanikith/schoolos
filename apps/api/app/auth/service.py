@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import or_, select, update
 
+from app.auth import credentials
 from app.auth import mfa as mfa_state
 from app.auth.principal import ActiveMembership, compute_permissions
 from app.auth.sessions import IssuedTokens, create_session
@@ -107,13 +108,15 @@ async def password_login(
         user = (
             await db.execute(select(User).where(identifier_filter(identifier)))
         ).scalar_one_or_none()
-        ok = verify_password(user.password_hash if user else None, password)
+        cred = await credentials.get(db, user.id) if user else None
+        # Always runs one Argon2 verification (dummy hash when unknown) to equalise timing.
+        ok = verify_password(cred.password_hash if cred else None, password)
         authenticated = ok and user is not None and user.status == "active"
         known_user_id = user.id if user else None
-        if authenticated and user is not None:
-            if user.password_hash and password_needs_rehash(user.password_hash):
-                user.password_hash = hash_password(password)
-            totp_enabled = user.totp_enabled_at is not None
+        if authenticated and cred is not None:
+            if cred.password_hash and password_needs_rehash(cred.password_hash):
+                cred.password_hash = hash_password(password)
+            totp_enabled = cred.totp_enabled_at is not None
     if not authenticated or known_user_id is None:
         # Recorded in its own transaction so the failure persists.
         await record_platform_now(
@@ -306,7 +309,7 @@ async def session_info(session_id: uuid.UUID, user_id: uuid.UUID) -> SessionInfo
                 full_name=user.full_name,
                 email_masked=mask_email(user.email) if user.email else None,
                 phone_masked=mask_phone(user.phone) if user.phone else None,
-                mfa_enabled=user.totp_enabled_at is not None,
+                mfa_enabled=await credentials.mfa_enabled(db, user_id),
             ),
             session_id=row.id,
             client=row.client,
@@ -319,16 +322,15 @@ async def session_info(session_id: uuid.UUID, user_id: uuid.UUID) -> SessionInfo
 
 async def verify_user_totp(user_id: uuid.UUID, code: str) -> bool:
     async with scoped_session(scope="identity") as db:
-        user = (
-            await db.execute(select(User).where(User.id == user_id).with_for_update())
-        ).scalar_one_or_none()
-        if user is None or user.totp_secret_enc is None or user.status != "active":
+        user = await db.get(User, user_id)
+        cred = await credentials.get(db, user_id, for_update=True)
+        if user is None or cred is None or cred.totp_secret_enc is None or user.status != "active":
             return False
-        secret = decrypt_secret(user.totp_secret_enc, f"totp:{user.id}")
-        step = verify_totp(secret, code, user.totp_last_step)
+        secret = decrypt_secret(cred.totp_secret_enc, f"totp:{user_id}")
+        step = verify_totp(secret, code, cred.totp_last_step)
         if step is None:
             return False
-        user.totp_last_step = step  # a code can be used once
+        cred.totp_last_step = step  # a code can be used once
         return True
 
 

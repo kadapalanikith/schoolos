@@ -63,6 +63,9 @@ None of these values are committed. In production they come from AWS Secrets Man
 | `SCHOOLOS_MSG91_SENDER_ID` | `SCHLOS` | no | Documentation and operator reference; the sender is bound to the template in the MSG91 panel |
 | `SCHOOLOS_MSG91_BASE_URL` | `https://control.msg91.com` | no | Override only for testing |
 | `SCHOOLOS_MSG91_TIMEOUT_SECONDS` | `8` | no | |
+| `SCHOOLOS_SMS_ALLOWED_COUNTRY_CODES` | `["91"]` | no | Spend guard (TD-029, `app/integrations/sms/guard.py`): messages to other country codes are never sent, and such parents can't be added |
+| `SCHOOLOS_SMS_HOURLY_BUDGET` | `500` | no | Global cap on messages per hour across all schools; over-budget messages are refused, audited `denied` and logged `sms_guard_refused` |
+| `SCHOOLOS_SMS_DAILY_BUDGET` | `3000` | no | Global cap per 24 h; size to the pilot and alert on refusals |
 
 The DLT Entity (PE) ID and DLT template ID are entered in the MSG91 panel (§4), not in SchoolOS.
 

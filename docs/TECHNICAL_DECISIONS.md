@@ -93,3 +93,83 @@ Lightweight ADR log. Each entry records context, decision, alternatives and cons
 **Status:** Accepted 2026-12-14; implementation P1
 **Decision:** `SmsProvider` protocol with `DevelopmentSmsProvider` (default, no real sends) and `Msg91SmsProvider` (Flow/template API with DLT-mapped templates). SchoolOS generates and verifies OTPs itself; the provider only delivers. Credentials only from environment or Secrets Manager; production refuses the development provider. Details and DLT requirements: `docs/integrations/SMS_PROVIDER_MSG91.md`.
 **Consequences:** Switching or adding providers needs only a new adapter and a template mapping.
+
+---
+
+_P1 decisions (identity, tenancy and onboarding). Recorded 2026-12-14; all are pending the P1 review._
+
+## TD-019: Global users with per-school memberships
+**Status:** Accepted (P1)
+**Decision:** A person is one global `users` row (email, phone or school-issued login ID). All school access comes from `memberships` (school × user × role); one person may hold memberships in several schools and switches between them through a server-side session context. Platform roles live separately in `platform_role_assignments`.
+**Alternatives:** per-school user rows (duplicate accounts and passwords for teachers who work at two schools; parents with children at two schools would need two logins).
+**Consequences:** global identity must be protected from every individual school. See TD-028 for how the database enforces that.
+
+## TD-020: Transaction-local database scopes, FORCE RLS on every table, no DELETE
+**Status:** Accepted (P1)
+**Decision:** Each request transaction sets `app.current_school_id`, `app.current_user_id` and `app.scope` (`identity` | `platform` | `registration`) with `set_config(..., true)`. Every P1 table has `ENABLE` + `FORCE` RLS. The runtime role `schoolos_app` owns nothing, is `NOBYPASSRLS` and has no `DELETE`/`TRUNCATE` grant on any P1 table (records are revoked or suspended, never deleted). No context means no rows.
+**Consequences:** application bugs that build the wrong query still cannot cross a school boundary. Inserts from scopes that cannot read the row back use client-side UUIDs (no `RETURNING`).
+
+## TD-021: Session model: opaque web cookie + CSRF; mobile rotating refresh tokens
+**Status:** Accepted (P1)
+**Decision:** Web: random token in `__Host-schoolos_session` (HttpOnly, Secure, SameSite=Lax), only its HMAC stored; unsafe requests need an `X-CSRF-Token` bound to the session plus an allowed `Origin`; the web app proxies `/api/v1` same-origin. Idle 120 min, absolute 12 h. Mobile: 15-minute bearer access token plus a rotating refresh token in SecureStore; reuse of a rotated token revokes the session. Idle 30 days, absolute 90 days.
+**Alternatives:** JWTs (no server-side revocation without a deny-list).
+
+## TD-022: Password storage and policy
+**Status:** Accepted (P1)
+**Decision:** Argon2id (t=3, m=64 MiB, p=4), rehash on login when parameters change. New passwords: **minimum 10, maximum 128 characters**; rejected if on the built-in common-password list or made of fewer than 4 distinct characters; **no composition rules** (NIST SP 800-63B). Verification always performs one Argon2 computation (dummy hash for unknown users) to equalise timing.
+**Open item:** checking new passwords against a full breached-password corpus (HIBP k-anonymity range API or an offline list) is **required before production**, not built in P1.
+
+## TD-023: TOTP MFA required for platform super admins and school admins
+**Status:** Accepted (P1)
+**Decision:** RFC 6238 TOTP, enrolment forced at first sign-in, secret encrypted with AES-GCM (key derived from `SCHOOLOS_SECRET_KEY`), each time step usable once. Teachers and students: optional later; parents use OTP (TD-017) and can never enter staff contexts.
+
+## TD-024: School lifecycle: applications first, school row only on approval
+**Status:** Accepted (P1)
+**Decision:** Public registration creates a `school_applications` row (`pending`) only. Approval by a platform super admin atomically creates the school (`approved`), the first school-admin membership (`invited`) and a single-use invitation. Setup completion moves the school to `active`; platform can suspend/reactivate. Duplicate applications are prevented by partial unique indexes. Submitting an application grants no access.
+
+## TD-025: Invitation and account-link delivery without a production email provider
+**Status:** Accepted (P1), temporary
+**Decision:** `SCHOOLOS_EMAIL_PROVIDER` is `development` (Redis outbox, dev/test only) or `disabled`. When nothing can be delivered, the one-time activation/invitation/recovery link is returned **once** to the authorised administrator who created it, to hand over in person. Tokens are stored only as hashes and live in the URL fragment (never sent to servers or logs).
+**Consequences:** a production email provider (with SPF/DKIM/DMARC) is required before production.
+
+## TD-026: Central RBAC registry, deny by default
+**Status:** Accepted (P1)
+**Decision:** Roles: `platform_super_admin` (platform only) and the school roles `school_admin`, `teacher`, `student`, `parent`. Permissions are defined once in `app/core/rbac.py`, mirrored in `packages/types` and checked for parity by a test. Every route declares `require(...)`; a route-enumeration test fails if any non-public route answers unauthenticated. School admins can grant only school roles within their permission (`can_grant`).
+**Role changes (P1):** a membership's role is **immutable** (TD-028). To change someone's role, revoke the membership and invite them with the new role; this keeps the audit trail unambiguous and prevents in-place escalation.
+
+## TD-027: Append-only audit enforced by the database
+**Status:** Accepted (P1)
+**Decision:** `audit_events` (per school, tenant RLS) and `platform_audit_events` (platform and sign-in events). The app role has SELECT + INSERT only, and triggers reject UPDATE/DELETE/TRUNCATE for every role, including the owner. Denials and failed sign-ins are written in their own transaction. Metadata is filtered to exclude secrets.
+
+## TD-028: Database-enforced boundary between a school and global identity (migration 0003)
+**Status:** Accepted (P1 security review, 2026-12-14)
+**Context:** migration 0002 let any school with a membership for a user UPDATE that user's whole row (email, phone, password hash, TOTP secret, status) and read its credential columns. Because users are global (TD-019), school A could take over an account that a teacher also uses at school B, or a platform account it had linked by membership. Memberships could also be repointed at another person, have their role changed in place, or be marked accepted by the school on the person's behalf. Reactivation trusted the person's *global* "has a password" flag rather than acceptance in *this* school.
+**Decision (all enforced in PostgreSQL for the runtime role):**
+1. **Credentials split** into `user_credentials` (password hash, TOTP secret, enrolment time, last TOTP step), readable and writable **only** in the `identity` and `platform` scopes. No tenant transaction can see or change a credential.
+2. **`users` written only from identity/platform scopes.** A tenant may INSERT a new person only as an un-activated invitee (`status='invited'`, never signed in) and may never UPDATE or DELETE a person. Tenant SELECT stays limited to people with a membership in the current school (profile columns only).
+3. **Membership guard trigger** (`app.guard_membership`, every scope): `school_id`, `user_id`, `role`, `created_by`, `created_at` are immutable; `accepted_at` can be set only by the member themself (`app.current_user_id() = user_id`) or the platform scope, and never changes once set; a non-parent membership can be `active` only after acceptance; outside the platform scope a membership cannot be created for a platform staff account (`app.user_has_platform_role`, SECURITY DEFINER, boolean only).
+4. **Composite foreign keys:** an invitation must match its membership's school, person **and role**; a guardian link can only reference a membership whose role is `parent` (constant `guardian_links.parent_role`).
+5. **Per-school acceptance:** reactivation and admin-started recovery use `memberships.accepted_at`, not the global credential state.
+**Alternatives considered:** per-column grants on `users` (impossible with one runtime role that also needs the identity paths); separate runtime roles per scope (two connection pools; larger change, still possible later); per-school user profile tables (more joins, no extra protection once secrets are separate).
+**Multi-school support preserved:** any school may invite an existing person; their membership stays `invited` until that person accepts with their existing password. Proven by `tests/test_identity_boundary.py` (19 tests against real PostgreSQL as `schoolos_app`) and by demonstrating the attack succeeds at revision 0002 and fails at 0003.
+**Residual:** a school chooses the display name when it *creates* a brand-new invitee; it cannot rename an existing person. Platform staff can still deliberately be made school members from the platform scope.
+
+## TD-029: SMS spend guard in front of every provider
+**Status:** Accepted (P1 security review)
+**Context:** OTP SMS goes only to eligible parents, but parents are added by school admins. A compromised admin could add many numbers (international numbers passed validation) and trigger up to 10 SMS per number per day: an SMS-pumping / toll-fraud risk that per-phone and per-IP limits do not bound.
+**Decision:** `GuardedSmsProvider` wraps every provider (`app/integrations/sms/guard.py`): destination allow-list of country calling codes (`SCHOOLOS_SMS_ALLOWED_COUNTRY_CODES`, default `["91"]`) and a global budget (`SCHOOLOS_SMS_HOURLY_BUDGET` default 500, `SCHOOLOS_SMS_DAILY_BUDGET` default 3000) counted in Redis. Refusals are audited as `auth.otp.delivery` with outcome `denied` and logged as `sms_guard_refused` for alerting. The response to the requester is unchanged (no enumeration). Adding a parent with a number outside the allow-list is refused at invite time (`phone_not_supported`).
+**Consequences:** when the budget is exhausted, parents cannot receive codes until the window rolls over; tune the budgets to the pilot size and alert on refusals. MSG91 panel spend alerts remain a second line of defence.
+
+## TD-030: Admin-assisted recovery only for people exclusive to the school
+**Status:** Accepted (P1)
+**Decision:** A school admin may start a password reset only for an active, accepted teacher or student who belongs to no other school and holds no platform role (`app.user_is_exclusive_to_school`). Everyone else uses self-service "Forgot password". Recovery revokes all of the person's sessions.
+
+## TD-031: Dependency scanning in CI
+**Status:** Accepted (P1)
+**Decision:** A `dependency-audit` CI job runs `pnpm audit --audit-level high` and `pip-audit` over the exported API lockfile, failing on high/critical findings. Moderate findings are reviewed and recorded in TESTING_REPORT.md. Automated update PRs (Dependabot/Renovate) remain before-production work.
+
+## TD-032: Baseline Content-Security-Policy in P1; nonce-based policy before production
+**Status:** Accepted (P1)
+**Decision:** Web and marketing send `default-src 'self'`, same-origin `script-src`/`connect-src`/`img-src`/`form-action`, `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'` and (production) `upgrade-insecure-requests`. `'unsafe-inline'` scripts remain for Next.js's inline bootstrap and the theme script (`'unsafe-eval'` and websocket connections only in development). The API sends `default-src 'none'; frame-ancestors 'none'` on JSON responses.
+**Why now:** invitation and reset tokens sit in the URL fragment; same-origin `connect-src`/`img-src` stop an injected script from sending them to another origin.
+**Before production:** replace `'unsafe-inline'` with per-request nonces (Next.js middleware) and add CSP violation reporting.

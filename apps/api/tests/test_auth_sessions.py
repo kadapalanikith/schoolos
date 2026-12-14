@@ -192,7 +192,9 @@ async def test_mfa_enrollment_flow(app) -> None:
         assert r.status_code == 200, r.text
         assert r.json()["session"]["user"]["mfa_enabled"] is True
     rows = await owner_sql(
-        "SELECT totp_secret_enc FROM users WHERE id = :u", {"u": admin.user_id}, scope="platform"
+        "SELECT totp_secret_enc FROM user_credentials WHERE user_id = :u",
+        {"u": admin.user_id},
+        scope="platform",
     )
     assert rows[0][0] and enrol["secret"] not in rows[0][0]  # stored encrypted
 

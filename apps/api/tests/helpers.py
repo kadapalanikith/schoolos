@@ -12,7 +12,15 @@ from sqlalchemy import text
 from app.core.security import encrypt_secret, hash_password
 from app.db.session import scoped_session
 from app.integrations.sms.development import read_outbox
-from app.models import GuardianLink, Membership, PlatformRoleAssignment, School, Student, User
+from app.models import (
+    GuardianLink,
+    Membership,
+    PlatformRoleAssignment,
+    School,
+    Student,
+    User,
+    UserCredential,
+)
 
 PASSWORD = "correct horse battery staple"
 
@@ -99,15 +107,20 @@ async def seed_user(
             email=email,
             phone=phone,
             status=status,
-            password_hash=hash_password(password) if password else None,
         )
         db.add(u)
         await db.flush()
-        if secret:
+        if password or secret:
             from datetime import UTC, datetime
 
-            u.totp_secret_enc = encrypt_secret(secret, f"totp:{u.id}")
-            u.totp_enabled_at = datetime.now(UTC)
+            db.add(
+                UserCredential(
+                    user_id=u.id,
+                    password_hash=hash_password(password) if password else None,
+                    totp_secret_enc=encrypt_secret(secret, f"totp:{u.id}") if secret else None,
+                    totp_enabled_at=datetime.now(UTC) if secret else None,
+                )
+            )
         return Person(u.id, u.full_name, email, phone, password, secret)
 
 
@@ -121,8 +134,19 @@ async def seed_platform_admin() -> Person:
 async def add_membership(
     person: Person, school_id: uuid.UUID, role: str, status: str = "active"
 ) -> uuid.UUID:
-    async with scoped_session(school_id=school_id) as db:
-        m = Membership(school_id=school_id, user_id=person.user_id, role=role, status=status)
+    """Seeds an already-accepted membership (platform scope, the only scope allowed to record
+    acceptance on someone's behalf). status='invited' seeds a not-yet-accepted one."""
+    from datetime import UTC, datetime
+
+    accepted = None if status == "invited" or role == "parent" else datetime.now(UTC)
+    async with scoped_session(scope="platform") as db:
+        m = Membership(
+            school_id=school_id,
+            user_id=person.user_id,
+            role=role,
+            status=status,
+            accepted_at=accepted,
+        )
         db.add(m)
         await db.flush()
         person.memberships[role] = m.id
