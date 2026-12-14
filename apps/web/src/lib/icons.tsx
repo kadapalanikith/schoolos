@@ -1,5 +1,10 @@
 import {
   Activity,
+  Briefcase,
+  CalendarDays,
+  Clock,
+  Plane,
+  SlidersHorizontal,
   Award,
   Building2,
   CalendarCheck,
@@ -25,6 +30,11 @@ import {
 /** Explicit map keeps bundles small (no dynamic import of every lucide icon). */
 const map: Record<string, LucideIcon> = {
   activity: Activity,
+  briefcase: Briefcase,
+  "calendar-days": CalendarDays,
+  clock: Clock,
+  plane: Plane,
+  "sliders-horizontal": SlidersHorizontal,
   award: Award,
   "building-2": Building2,
   "calendar-check": CalendarCheck,

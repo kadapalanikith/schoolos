@@ -44,8 +44,6 @@ from app.schemas.school import (
     MemberOut,
     RecoveryResult,
     RevokeRequest,
-    StudentCreate,
-    StudentOut,
 )
 from app.services import invitations
 from app.services.audit import record_tenant
@@ -94,6 +92,12 @@ def _profile(s: School) -> SchoolProfile:
         contact_email=s.contact_email,
         contact_phone=s.contact_phone,
         onboarding_completed_at=s.onboarding_completed_at,
+        district=s.district,
+        website=s.website,
+        principal_name=s.principal_name,
+        affiliation_number=s.affiliation_number,
+        established_year=s.established_year,
+        udise_code=s.udise_code,
     )
 
 
@@ -568,68 +572,6 @@ async def start_recovery(
 
 
 # ---- students -----------------------------------------------------------------------------------
-
-
-def _student(s: Student) -> StudentOut:
-    return StudentOut(
-        id=s.id,
-        admission_number=s.admission_number,
-        full_name=s.full_name,
-        status=s.status,
-        has_login=s.user_id is not None,
-        created_at=s.created_at,
-    )
-
-
-@router.get("/students", response_model=Page[StudentOut])
-async def list_students(
-    q: str | None = Query(None, max_length=100),
-    page: int = Query(1, ge=1, le=10_000),
-    page_size: int = Query(20, ge=1, le=100),
-    principal: Principal = Depends(require("school.students.manage")),
-) -> Page[StudentOut]:
-    stmt = select(Student)
-    if q:
-        stmt = stmt.where(
-            or_(Student.full_name.ilike(_like(q)), Student.admission_number.ilike(_like(q)))
-        )
-    async with tenant(principal) as db:
-        total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
-        rows = (
-            await db.execute(
-                stmt.order_by(Student.full_name).offset((page - 1) * page_size).limit(page_size)
-            )
-        ).scalars()
-        return Page(items=[_student(s) for s in rows], total=total, page=page, page_size=page_size)
-
-
-@router.post("/students", response_model=StudentOut, status_code=201)
-async def create_student(
-    body: StudentCreate, principal: Principal = Depends(require("school.students.manage"))
-) -> StudentOut:
-    try:
-        async with tenant(principal) as db:
-            s = Student(
-                school_id=principal.school_id,
-                admission_number=body.admission_number,
-                full_name=body.full_name,
-                created_by=principal.user_id,
-            )
-            db.add(s)
-            await db.flush()
-            record_tenant(
-                db,
-                school_id=principal.school_id,
-                actor=principal.actor(),
-                action="student.created",
-                entity_type="student",
-                entity_id=s.id,
-            )
-            return _student(s)
-    except IntegrityError as exc:
-        raise AppError(
-            "admission_number_taken", "Another student already has this admission number.", 409
-        ) from exc
 
 
 @router.post("/students/{student_id}/login", response_model=InviteResult, status_code=201)

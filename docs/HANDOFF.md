@@ -1,28 +1,33 @@
-# P1 Handoff
+# M2 Handoff
 
-**Phase:** P1 (accounts, tenancy, school onboarding) · **Date:** 2026-12-14 · **State:** implementation complete, **awaiting review**. **P2 has not been started.**
-**Git:** branch `feat/p1-identity-school-infrastructure` off `main` (`495bcdf`, P0, pushed). P1 commits `c1945c0`, `50f0ed4`, `39d10e8` and the final commit `feat: complete P1 identity and school infrastructure` (security review + documentation). **Nothing is pushed; `main` is unchanged.**
+**Phase:** M2 / P2 (school operations) · **Date:** 2026-12-15 · **State:** implementation complete, **awaiting review**. **M3 has not been started.**
+**Git:** branch `feat/m2-school-operations` off `main` (`8baee5f`, P1 merged via PR #1). One milestone commit `feat: complete M2 school operations`. **Nothing is pushed; `main` is unchanged.**
 
-Full report: [PHASE_P1_COMPLETION_REPORT.md](./PHASE_P1_COMPLETION_REPORT.md). Status table: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md). Evidence: [TESTING_REPORT.md](./TESTING_REPORT.md).
+Full report: [PHASE_M2_COMPLETION_REPORT.md](./PHASE_M2_COMPLETION_REPORT.md) · status: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · evidence: [TESTING_REPORT.md](./TESTING_REPORT.md#m2) · architecture: [architecture/M2_SCHOOL_OPERATIONS.md](./architecture/M2_SCHOOL_OPERATIONS.md) · API: [API_M2.md](./API_M2.md) · import: [guides/STUDENT_IMPORT_GUIDE.md](./guides/STUDENT_IMPORT_GUIDE.md) · QR: [security/ATTENDANCE_QR_SECURITY.md](./security/ATTENDANCE_QR_SECURITY.md) · decisions TD-033–041.
 
-## 1. What P1 delivers
+## 1. What M2 delivers
 
-- **Identity:** global users (TD-019) with per-school memberships; credentials in a separate identity-scope-only table (TD-028).
-- **Auth:** Argon2id passwords, TOTP MFA for platform and school admins, parent phone OTP, web cookie sessions with CSRF, mobile rotating refresh tokens, invitation / activation / reset / admin recovery, session management.
-- **Onboarding:** public application → platform review → school `approved` → setup → `active`; suspend/reactivate.
-- **Authorization:** central RBAC registry, deny by default, route-enumeration test; RLS on every table with transaction-local scopes; membership guard trigger.
-- **People:** staff/parent invitations, student records (minimal) with school-issued logins, guardian links (pending → verified → revoked); parents see only verified children.
-- **Audit:** append-only school and platform trails enforced by triggers.
-- **Clients:** web (all flows), marketing (registration + status), mobile (sign-in, parent children, read-only admin lists).
+- **Configuration:** profile and timezone, academic years and terms (no overlap, one active), working days and hours, holidays and events, attendance rules, numbering, QR timings and leave approver. Everything is per school, and nothing is hard-coded for any school.
+- **Structure:** classes, year-scoped sections (class teacher, room, capacity), subjects, rooms, class-subject links and teaching assignments. Rows are deactivated or ended, never deleted.
+- **Students:** admission with concurrency-safe automatic numbers, a full profile, photos (metadata stripped), enrollment history, section moves, bulk promotion, transfer, withdrawal and graduation (sign-in suspended), and search, filter, sort and paging. CSV import has a template, preview, in-file and in-school duplicate detection, row errors, a re-validated all-or-nothing commit, and no retained copy.
+- **Staff and guardians:** a staff directory with employee IDs and profiles, a guardian directory, and P1's link verify/revoke. Parents see only verified children.
+- **Timetable:** a bell schedule; versioned weekly timetables (draft → published → archived, with immutable history); class, teacher, room and daily views; clash explanations; and database-enforced no double-booking.
+- **Attendance:**
+  - **Registers:** daily or period mode; bulk marking with notes; closing, with auto-absent and auto-excused; corrections with reasons (append-only).
+  - **Rules and reporting:** school-timezone date rules; summaries and percentages (TD-038).
+  - **QR check-in:** rotating HMAC tokens bound to school and session, authenticated students only, idempotent, rate-limited, denials audited, plus a teacher-assisted fallback.
+- **Leave:** for students and staff; class-teacher or admin approval with a self-approval guard; approval excuses matching absences.
+- **Dashboards:** for admin, teacher, student and parent, built from real data only.
+- **Reports:** 10 reports, printable and as CSV (formula-safe, audited).
+- **Clients:** every flow on web; on mobile, the teacher register and QR display, the student scanner (`expo-camera`), attendance, timetable and leave for each role, and role dashboards.
 
-## 2. Changes made in the final P1 session (security review)
+## 2. Notable decisions and fixes this phase
 
-1. **Migration `0003` — tenant ↔ global identity boundary** (TD-028). Fixes a real cross-school account-takeover path in 0002 (a school could update the email/password hash/MFA/status of a person shared with another school and read their credential columns, and could repoint or re-role memberships).
-2. **Per-school acceptance** (`memberships.accepted_at`) for reactivation and recovery.
-3. **SMS spend guard** (TD-029) and invite-time rejection of unsupported parent numbers.
-4. **Baseline CSP** on web, marketing and API (TD-032).
-5. **Dependency audit** job in CI (TD-031).
-6. Docs: TD-019–032, security requirements, database design, roles, MSG91 config, testing report, status, this handoff, completion report.
+1. **Exclusive enrollment end dates** (TD-034). E2E found a same-day section move double-listing a student. This is now fixed and has a regression test.
+2. **Photo metadata stripping** (TD-039). Phone photos can carry GPS. EXIF, XMP and text metadata are removed before storage, without an image library.
+3. **QR tokens are derived, not stored** (TD-037). Each session has a nonce; **Restart** revokes all earlier tokens.
+4. **Generated M2 contract types** (TD-040), with a sync test.
+5. **Accessibility fix:** the classes page tab control was renamed to remove a duplicate "Section" accessible name.
 
 ## 3. How to run locally
 
@@ -31,7 +36,7 @@ pnpm install
 docker compose -f infrastructure/docker/docker-compose.yml up -d --wait     # Postgres :5442, Redis :6389
 
 cd apps/api && cp .env.example .env
-uv run --no-sync python -m alembic upgrade head                            # → 0003
+uv run --no-sync python -m alembic upgrade head                            # → 0004
 uv run --no-sync python -m uvicorn app.main:app --reload --port 8000
 uv run --no-sync python -m app.cli create-platform-admin --email you@example.com --name "Your Name"   # prints a one-time activation link
 cd ../..
@@ -47,10 +52,10 @@ cd apps/api
 export SCHOOLOS_DATABASE_URL=postgresql+asyncpg://schoolos_app:schoolos_app_dev@localhost:5442/schoolos
 export SCHOOLOS_MIGRATION_DATABASE_URL=postgresql+asyncpg://schoolos:schoolos_dev@localhost:5442/schoolos
 export SCHOOLOS_REDIS_URL=redis://localhost:6389/15
-uv run --no-sync python -m pytest -q          # 138 tests; without the exports, DB tests fail/skip
+uv run --no-sync python -m pytest -q          # 201 tests; without the exports, DB tests fail/skip
 cd ../.. && pnpm lint && pnpm typecheck && pnpm test
 # E2E: API + web + marketing running; SCHOOLOS_SECRET_KEY must equal the API's key
-pnpm e2e
+pnpm e2e        # P1 (20 steps) then M2 (26 steps); `pnpm e2e:m2` runs M2 only
 ```
 
 ### Local environment notes
@@ -59,7 +64,7 @@ pnpm e2e
 - **Docker Desktop** is installed per-user (`%LOCALAPPDATA%\Programs\DockerDesktop`) and must be started before the compose services.
 - Ports: 3100 marketing, 3200 web, 8000 API, 5442 Postgres, 6389 Redis.
 
-## 4. Environment variables added in P1
+## 4. Environment variables (P1; M2 adds none — every M2 rule is a per-school setting)
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -79,16 +84,17 @@ pnpm e2e
 
 ## Known issues
 
-1. **Production SMS is not verified.** Only the development outbox and a mocked MSG91 transport were exercised. DLT registration, template approval and staging verification are pending.
-2. **No production email provider** (TD-025); one-time links are shown to admins when email can't be delivered.
-3. **Mobile app not run on a device or emulator** (typecheck + Android bundle only).
-4. **CI not run on GitHub** (nothing pushed), including the new dependency-audit job.
-5. Breached-password check, nonce-based CSP, step-up re-authentication, Dependabot/Renovate: **required before production** (completion report §10).
-6. 5 moderate `pnpm audit` findings in mobile build tooling (TESTING_REPORT).
-7. API client is hand-written, not generated from OpenAPI.
-8. Privacy policy still a draft; DPDP legal review needed before real student data.
-9. No production domain/contact email (placeholders).
+1. **Mobile not run on a device or emulator.** Camera permission, QR scanning and every mobile screen are verified only by typecheck and the Android bundle.
+2. **Production SMS is not verified** (P1, unchanged). Only the development outbox and a mocked MSG91 transport were used.
+3. **No background worker**, so there are no absence notifications to parents and no scheduled jobs (for example, auto-closing registers at day end).
+4. **No mobile offline queue.** The teacher register needs a connection, and failures are reported rather than queued.
+5. **QR residual risks** (TD-037): a borrowed phone and live relay within one window. Device binding and proximity checks are not built.
+6. **Photos are stored in PostgreSQL** (TD-039). Move them to object storage before scale.
+7. **Not built:** guardian consent capture (roadmap P2 bullet); deferred to M3/P4 with the DPDP review.
+8. **CI not run on GitHub** (nothing pushed).
+9. 5 moderate `pnpm audit` findings in mobile build tooling, unchanged from `main`.
+10. **Still before production (from P1):** a nonce-based CSP, the breached-password check, step-up re-authentication, Dependabot/Renovate, the production email provider and the privacy policy legal review.
 
 ## Next step
 
-On approval: push the feature branch, let CI run, then merge to `main`. P2 starts only when requested.
+On approval: push `feat/m2-school-operations`, let CI run, open a PR and merge. M3 starts only when requested.

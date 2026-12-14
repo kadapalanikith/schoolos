@@ -2,11 +2,12 @@
 invitations, students and guardian links."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -208,20 +209,33 @@ class Invitation(IdMixin, TimestampMixin, TenantScopedMixin, Base):
 
 
 class Student(IdMixin, TimestampMixin, TenantScopedMixin, Base):
-    """Minimal student identity for P1 (full student management arrives in P2)."""
+    """A student record (profile + lifecycle status). Placement in a section per academic
+    year lives in `enrollments`; history in `student_status_events` (migration 0004)."""
 
     __tablename__ = "students"
     __table_args__ = (
         UniqueConstraint("school_id", "admission_number"),
         UniqueConstraint("school_id", "id"),
-        CheckConstraint("status IN ('active', 'inactive')", name="status_valid"),
+        CheckConstraint(
+            "status IN ('active', 'inactive', 'transferred', 'withdrawn', 'graduated')",
+            name="status_valid",
+        ),
     )
 
     admission_number: Mapped[str] = mapped_column(String(40), nullable=False)
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
-    status: Mapped[str] = mapped_column(String(10), nullable=False, server_default="active")
+    status: Mapped[str] = mapped_column(String(12), nullable=False, server_default="active")
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    date_of_birth: Mapped[date | None] = mapped_column(Date)
+    gender: Mapped[str | None] = mapped_column(String(12))
+    admission_date: Mapped[date | None] = mapped_column(Date)
+    address: Mapped[str | None] = mapped_column(Text)
+    blood_group: Mapped[str | None] = mapped_column(String(5))
+    previous_school: Mapped[str | None] = mapped_column(String(200))
+    notes: Mapped[str | None] = mapped_column(Text)
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 class GuardianLink(IdMixin, TimestampMixin, TenantScopedMixin, Base):

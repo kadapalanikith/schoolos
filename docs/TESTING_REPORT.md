@@ -2,6 +2,89 @@
 
 **Rule:** a check is reported as passing only if it actually ran and passed in the stated session. Mocked or simulated components are labelled as such.
 
+# M2 (school operations) — final verification {#m2}
+
+**Date:** 2026-12-15 · **Branch:** `feat/m2-school-operations` · **Machine:** Windows 11, Node 24.18, pnpm 11.22, Python 3.14 · **Database:** PostgreSQL 17 · **Redis:** 7 (Docker, `infrastructure/docker/docker-compose.yml`) · **Migration head:** `0004`
+
+## Summary
+
+| # | Check | Command | Result |
+|---|---|---|---|
+| 1 | API lint / format | `ruff check app scripts tests alembic` · `ruff format --check` | ✅ all checks passed · 101 files formatted |
+| 2 | API types (mypy strict) | `mypy app` | ✅ 68 source files, 0 issues |
+| 3 | **API suite against real PostgreSQL + Redis** (runtime role `schoolos_app`: non-owner, `NOBYPASSRLS`) | `pytest -q` | ✅ **201 passed, 0 failed, 0 skipped** |
+| 4 | Migration 0004 round trip with data | `alembic downgrade 0003` → `upgrade head` | ✅ verified during M2 development (`students.status` widened/narrowed; P1 rows intact); migration unchanged since |
+| 5 | Generated contract types in sync | `test_m2_types_sync.py` | ✅ |
+| 6 | JS lint (ESLint 0 warnings + Prettier) | `pnpm lint` | ✅ |
+| 7 | Typecheck (types, api-client, ui, web, marketing, mobile) | `pnpm typecheck` | ✅ |
+| 8 | JS unit tests | `pnpm test` | ✅ **82/82**: tokens 39, types 20 (+2 M2 navigation), brand 17, api-client 6 |
+| 9 | Web + marketing production builds | `pnpm build` | ✅ (web includes every M2 route) |
+| 10 | Mobile Android bundle (incl. `expo-camera`, QR rendering) | `pnpm --filter @schoolos/mobile export:check` | ✅ Hermes bundle 5.5 MB — **bundle only; not run on a device or emulator** |
+| 11 | **M2 browser E2E** (real API, production web build, system Chrome, 3–4 concurrent browser contexts) | `pnpm e2e:m2` | ✅ **26/26 steps** (25 acceptance flows + no page errors) |
+| 12 | P1 browser E2E (regression, updated for the new admission dialog and navigation label) | `node tests/e2e/p1-flow.mjs` | ✅ **20/20 steps** |
+| 13 | Dependency audit (JS) | `pnpm audit` | 🟡 5 moderate, 0 high/critical — **same packages and versions as `main`** (`minimatch` via `expo/@expo/fingerprint`, `css-what` via `react-native-svg/css-select`); M2's new packages (`expo-camera`, `qrcode`) add none. CI gate `--audit-level high` passes |
+| 14 | Dependency audit (Python) | `uvx pip-audit -r <uv export --no-dev>` | ✅ no known vulnerabilities |
+
+**Totals:** 201 API tests + 82 JS unit tests = **283 automated tests passing**, plus 46 E2E steps (P1 20 + M2 26).
+
+### M2 API tests per file
+
+| File | Tests | Covers |
+|---|---|---|
+| `test_m2_rls.py` | 8 | FORCE RLS + `tenant_isolation` on all 22 tables; minimal grants (append-only tables have no UPDATE/DELETE); no-context invisibility; cross-school reads/writes; composite and role-bound FKs; settings per school |
+| `test_m2_config_structure.py` | 8 | settings validation + audit; real IANA timezones; non-admins refused; overlapping years refused, one active; closing a year ends enrollments; holidays close the school; structure uniqueness and teacher-role FKs; teachers see only their own teaching |
+| `test_m2_students.py` | 10 | concurrent auto admission numbers; search/filter/sort/pagination; section change keeps history **and puts the student on exactly one register that day**; promotion; transfer suspends sign-in; photos sniffed, **metadata stripped**, access-controlled; teacher class lists scoped; CSV preview/commit; all-or-nothing commit; cross-school 404 |
+| `test_m2_people.py` | 3 | staff directory (masked contacts), concurrent employee-ID allocation unique, case-insensitive clash refused, profile validation and strict input, teachers/parents refused, guardian directory, cross-school 404 |
+| `test_images.py` | 9 | EXIF/XMP/text metadata removed from JPEG, PNG, WebP; image segments kept; idempotent; malformed files rejected |
+| `test_m2_timetable.py` | 4 | explained conflicts (section, teacher, room); **concurrent double-booking: exactly one 201**; published versions immutable (API and trigger); role-scoped views |
+| `test_m2_attendance.py` | 6 | assigned-section scoping; concurrent open → one register; date rules (future, outside year, non-working day, holiday); bulk mark, close (auto-absent), corrections with reasons; summaries and visibility; period mode |
+| `test_m2_qr.py` | 9 | token signature, window and tampering; check-in once; **6 concurrent scans → 1 record**; not-on-register refused and audited; cross-school token useless; teachers/parents/garbage refused; closed/restarted sessions; expired window; teacher-assisted fallback |
+| `test_m2_leave_dash_reports.py` | 5 | parent request → class teacher approval → absence becomes excused; staff leave and self-approval guard; dashboards from real data; **empty school shows no invented numbers**; reports JSON/CSV and access |
+| `test_m2_types_sync.py` | 1 | generated TypeScript matches the Pydantic schemas |
+
+### M2 E2E acceptance flows (`tests/e2e/m2-flow.mjs`)
+
+Identities only are seeded (`tests/e2e/m2_seed.py`: one active school, admin with TOTP, three teachers, a parent). **Every school record is created through the product.**
+
+| # | Flow | # | Flow |
+|---|---|---|---|
+| 1 | Admin MFA sign-in; empty dashboard with setup checklist, zero counts | 14 | Teacher sees today's classes and published timetable |
+| 2 | Create + activate academic year, add term | 15 | Bulk + individual marking; persists after reload |
+| 3 | Configure week and rules | 16 | Teacher refused on a section they don't teach (403) |
+| 4 | Holiday on the calendar | 17 | QR shown; signed-in student checks in; duplicate idempotent |
+| 5 | Class, sections, subjects, room, class-subject links | 18 | Forged token and teacher scan refused |
+| 6 | Class teacher, assignments; duplicate assignment refused | 19 | Close register; correction requires a reason; kept in history |
+| 7 | Admit 3 students (auto numbers, section, roll) | 20 | Parent OTP sign-in; sees only the verified child; other child 404 |
+| 8 | CSV import: preview errors, nothing saved, commit valid rows only | 21 | Parent leave → class teacher approves → absence becomes excused |
+| 9 | Search, filter by section | 22 | Teacher's own leave; can't self-approve; admin approves |
+| 10 | Profile edit; section move with reason; history | 23 | Monthly register (printable) + CSV is `text/csv` and formula-safe |
+| 11 | Student sign-in created; invitation accepted; login | 24 | Admin dashboard reflects real activity |
+| 12 | Parent linked and verified | 25 | Transfer out: enrollment ends, sign-in blocked immediately |
+| 13 | Bell schedule; draft; **live clash explanation**; publish | 26 | No uncaught page errors in any browser |
+
+Screenshots: `docs/assets/screenshots/m2/` (12 images).
+
+**Defects found by the E2E run and fixed:**
+- **Same-day section move:** a student moved to another section that day appeared on both registers, and the admin dashboard counted "3 of 7" for 6 students. Fixed with exclusive enrollment ends (TD-034), plus an API regression test.
+- **Duplicate accessible name:** the classes page's tab control and the "Section" field had the same accessible name. The control was renamed "Show".
+
+The other failures during development were test-script issues: debounce waits, and the student invitation page wording.
+
+### How to run the M2 E2E
+
+```bash
+docker compose -f infrastructure/docker/docker-compose.yml up -d
+# API (development mode, the same SCHOOLOS_SECRET_KEY as the runner; web URL = the web origin)
+SCHOOLOS_SECRET_KEY=… SCHOOLOS_WEB_APP_URL=http://localhost:3200 uv run uvicorn app.main:app --port 8000   # in apps/api
+pnpm --filter @schoolos/web build && pnpm --filter @schoolos/web start                                   # port 3200
+SCHOOLOS_SECRET_KEY=… pnpm e2e:m2      # E2E_WEB_URL / E2E_API_URL / E2E_SHOTS_DIR to override
+```
+
+### Not verified in M2 (stated plainly)
+- **Mobile:** no physical device or emulator run. Camera permission flows, QR scanning and every mobile screen are verified only by typecheck and the Android bundle.
+- **Not run:** screen-reader and accessibility audits, load and performance tests, and production SMS (still the development outbox; MSG91 is tested only against a mocked transport).
+- **CI:** not run on GitHub, because nothing is pushed.
+
 # P1 (identity, tenancy, onboarding) — final verification
 
 **Date:** 2026-12-14 · **Branch:** `feat/p1-identity-school-infrastructure` · **Machine:** Windows 11, Node 24.18, pnpm 11.22, Python 3.14, Docker 29.9.3 · **Database:** PostgreSQL 17 (`postgres:17-alpine`) · **Redis:** 7 (`redis:7-alpine`), both via `infrastructure/docker/docker-compose.yml`

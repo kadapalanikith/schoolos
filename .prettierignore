@@ -7,3 +7,4 @@ assets
 pnpm-lock.yaml
 packages/tokens/css/tokens.css
 **/*.md
+packages/types/src/operations.ts

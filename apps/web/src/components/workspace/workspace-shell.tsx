@@ -85,7 +85,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       >
         Skip to content
       </a>
-      <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r border-border bg-surface px-3 py-5 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh print:!hidden flex-col gap-6 border-r border-border bg-surface px-3 py-5 lg:flex">
         <Link href={ROOT} className="px-3">
           <Logo />
         </Link>
@@ -124,7 +124,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       ) : null}
 
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 print:hidden items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation" onClick={() => setOpen(true)}>
               <Menu aria-hidden />
@@ -137,7 +137,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <Avatar name={session.user.full_name} size={34} />
           </div>
         </header>
-        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 print:max-w-none print:p-0">
           {children}
         </main>
       </div>

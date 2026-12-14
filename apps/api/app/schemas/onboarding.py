@@ -207,3 +207,9 @@ class SchoolProfile(BaseModel):
     contact_email: str | None
     contact_phone: str | None
     onboarding_completed_at: datetime | None
+    district: str | None = None
+    website: str | None = None
+    principal_name: str | None = None
+    affiliation_number: str | None = None
+    established_year: int | None = None
+    udise_code: str | None = None

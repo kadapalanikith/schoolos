@@ -255,7 +255,7 @@ try {
   await page.getByRole("button", { name: "Complete setup and activate" }).click();
   await page.getByText("Your school is active").waitFor();
   await page.reload();
-  await page.getByRole("link", { name: "People" }).first().waitFor();
+  await page.getByRole("link", { name: "Accounts & invites" }).first().waitFor();
   await page.screenshot({ path: `${SHOTS}04-active.png` });
   pass();
 
@@ -267,11 +267,15 @@ try {
   await page.getByRole("button", { name: "Add parent" }).click();
   await page.getByText(/Ravi Kumar was added/).waitFor();
   await page.goto(`${WEB}/app/school/students`);
-  await page.getByLabel(L("Admission number")).fill(admission);
-  await page.getByLabel(L("Full name")).fill("Anika Kumar");
-  await page.getByRole("button", { name: "Add student" }).click();
+  await page.getByRole("button", { name: "Admit student" }).click();
+  await page.getByRole("dialog").getByLabel(L("Full name")).fill("Anika Kumar");
+  await page.getByRole("dialog").getByLabel(L("Admission number")).fill(admission);
+  await page.getByRole("dialog").getByRole("button", { name: "Admit student" }).click();
+  await page.getByText("Anika Kumar admitted").waitFor();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
   await page.getByText(admission).waitFor();
   await page.goto(`${WEB}/app/school/guardians`);
+  await page.getByLabel(L("Find student")).fill(admission);
   await page.getByLabel(L("Student")).selectOption({ label: `Anika Kumar (${admission})` });
   await page.getByLabel(L("Parent")).selectOption({ index: 1 });
   await page.getByLabel(L("Relationship")).selectOption("father");

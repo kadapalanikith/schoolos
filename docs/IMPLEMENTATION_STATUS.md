@@ -1,13 +1,62 @@
 # Implementation Status
 
-**Phase:** P0 complete and approved (2026-12-14). **P1 implementation complete, awaiting review** (2026-12-14). P2 not started.
-**Branch:** `feat/p1-identity-school-infrastructure` (not pushed; `main` untouched) · **Migration head:** `0003`
+**Phase:** P0 approved (2026-12-14). P1 merged to `main` (`8baee5f`, PR #1). **M2 / P2 implementation complete, awaiting review** (2026-12-15). M3 not started.
+**Branch:** `feat/m2-school-operations` (not pushed; `main` untouched) · **Migration head:** `0004`
 
-Legend: ✅ Completed and verified · 🟡 Partially completed · 📐 Planned (designed, not built) · ⛔ Blocked / external dependency
+Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Implemented, verification partial (e.g. built/typechecked, not run on a device) · 🧪 Mocked · ❔ Unverified · ⏭ Deferred (not built in M2, with reason) · ⛔ Blocked / external dependency
 
-The P0 deliverable table is in git history (commit `495bcdf`); everything in it remains ✅.
+## M2 deliverables (master prompt sections A–J)
 
-## P1 deliverables (DEVELOPMENT_ROADMAP.md §P1)
+| § | Item | Status | Evidence |
+|---|---|---|---|
+| A | School profile incl. timezone (IANA-validated) | ✅ | `test_profile_update_accepts_real_timezones_only`; E2E 1–3 |
+| A | Academic years (no overlap, one active, close ends enrollments), terms | ✅ | `test_years_cannot_overlap_and_only_one_is_active`, `test_closing_a_year…`; E2E 2 |
+| A | Working days, school hours, attendance mode/rules, numbering, QR timings, leave approver | ✅ | `test_settings_update_is_validated_and_audited`; E2E 3 |
+| A | Holidays and calendar events (holiday closes the school) | ✅ | `test_holidays_close_the_school`; E2E 4 |
+| A | Historical preservation (year-scoped rows, deactivate/end never delete, append-only history) | ✅ | TD-033; `test_m2_rls.py` grants + append-only |
+| B | Classes, sections, subjects, rooms; activate/deactivate | ✅ | `test_structure_uniqueness_and_teacher_roles`; E2E 5 |
+| B | Class-subject links, teaching assignments (one active per section+subject), class teachers (role-bound FK) | ✅ | same + E2E 6 |
+| B | Enrollment | ✅ | `test_m2_students.py`; E2E 7, 10 |
+| C | Admission, auto admission numbers (concurrency-safe), profile | ✅ | `test_auto_admission_numbers…`; E2E 7, 10 |
+| C | Photos (sniffed, ≤ 512 KB, metadata stripped, scoped access) | ✅ | `test_photos_are_sniffed_and_access_controlled`, `test_images.py` |
+| C | Section change, promotion, transfer/withdrawal (sign-in suspended), history | ✅ | `test_section_change…`, `test_promotion_to_next_year`, `test_transfer…`; E2E 10, 25 |
+| C | Search, filter, sort, pagination | ✅ | `test_search_filter_sort_and_pagination`; E2E 9 |
+| C | CSV import: template, preview, duplicates, row errors, transaction safety | ✅ | `test_csv_import_preview…`, `test_csv_commit_is_all_or_nothing`; E2E 8 |
+| C | Promotion UI (bulk) | 🟡 | API tested; web page built and builds, not exercised by E2E |
+| D | Staff directory, employee IDs (concurrency-safe sequence, case-insensitive uniqueness), profiles, assignments view | ✅ | `test_m2_people.py` (3); E2E 6 |
+| E | Guardian directory, multiple links, verify/revoke, verified-only access | ✅ | P1 `test_guardians.py`, `test_guardian_directory_is_admin_only_and_shows_links`; E2E 12, 20 |
+| F | Periods, versions, slots, publish, history | ✅ | `test_published_versions_are_immutable_history`; E2E 13 |
+| F | Conflict detection inside transactions, with explanations | ✅ | `test_conflicts_are_explained_before_saving`, `test_concurrent_double_booking_is_impossible`; E2E 13 |
+| F | Weekly / daily / class / teacher / room views | ✅ | `test_role_scoped_timetable_views`; E2E 14 |
+| G | Manual attendance: bulk, statuses, notes, close, corrections with reasons, summaries | ✅ | `test_bulk_mark_close_and_corrections`, `test_summaries_and_visibility`; E2E 15, 19 |
+| G | Teachers limited to assigned sections | ✅ | `test_teachers_take_attendance_only_for_assigned_sections`; E2E 16 |
+| G | Period-mode attendance | ✅ | `test_period_mode_needs_a_lesson_period` (API); web/mobile UI not E2E-tested in period mode |
+| G | QR: signed short-lived token bound to school+session, authenticated student, enrollment check, idempotent, expiry, close, audit | ✅ | `test_m2_qr.py` (9); E2E 17–18 |
+| G | QR live roster, teacher-assisted fallback | ✅ | `test_teacher_assisted_fallback_in_qr_session`; web QR panel in E2E 17 |
+| G | Expo camera scanner, permission handling | 🟡 ❔ | Built, typechecked, in the Android bundle; **never run on a device** |
+| H | Student + teacher leave, approval, self-approval guard, attendance integration | ✅ | `test_parent_requests…`, `test_staff_leave…`; E2E 21–22 |
+| I | Admin / teacher / student / parent dashboards from real data only | ✅ | `test_dashboards_reflect_real_data_only`, `test_empty_school_dashboard_has_no_invented_numbers`; E2E 1, 14, 20, 24 |
+| J | Reports: 10 kinds, CSV (formula-safe) + printable | ✅ | `test_reports_json_csv_and_access`; E2E 23 |
+| — | RLS on every new table under the non-owner role | ✅ | `test_m2_rls.py` (8) |
+| — | Migration preserves data | ✅ | round trip with data (TESTING_REPORT §M2) |
+| — | Auth, RBAC, tenant context, validation, audit on every endpoint | ✅ | `test_rbac.py` route enumeration (covers new routes) + per-area tests |
+| — | Web: responsive, empty/loading/error/confirmation states | 🟡 | Desktop and 390 px mobile viewports exercised by E2E; no systematic responsive or accessibility audit |
+| — | Mobile teacher/student/parent flows, network failures, success only after server confirmation | 🟡 ❔ | Code review + typecheck + bundle; **no device run** |
+| — | 25 E2E acceptance flows | ✅ | `tests/e2e/m2-flow.mjs` 26/26 |
+| — | Docs | ✅ | architecture, API, DB, permissions, import guide, QR security, TD-033–041, testing, handoff, completion report |
+
+### Deferred (not built in M2)
+
+| Item | Why | Where next |
+|---|---|---|
+| Background worker; absence notifications; auto-close registers at day end | needs a worker library decision (TD-013) and a notification channel (SMS/push) | M3 |
+| Mobile offline queue with idempotency keys | needs the worker/sync design; registers are online-only, and failures are reported, never faked | M3/P4 |
+| Guardian consent capture | belongs with the DPDP legal review and the notices/communication module | M3/P4 |
+| QR device binding / proximity | privacy review required (TD-037) | later |
+| Photo object storage | not needed at pilot scale (TD-039) | before scale |
+| Attendance partitioning | volume not yet relevant | P4 |
+
+## P1 deliverables (DEVELOPMENT_ROADMAP.md §P1): merged
 
 | # | Deliverable | Status | Evidence / notes |
 |---|---|---|---|
