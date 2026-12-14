@@ -1,0 +1,28 @@
+{
+  "name": "@schoolos/marketing",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3100",
+    "build": "next build",
+    "start": "next start --port 3100",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@schoolos/types": "workspace:*",
+    "@schoolos/ui": "workspace:*",
+    "next": "16.5.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "lucide-react": "^1.91.0"
+  },
+  "devDependencies": {
+    "@schoolos/config": "workspace:*",
+    "@tailwindcss/postcss": "^4.3.5",
+    "tailwindcss": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "~6.0.3"
+  }
+}

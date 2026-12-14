@@ -1,0 +1,18 @@
+packages:
+  - apps/marketing
+  - apps/web
+  - apps/mobile
+  - packages/*
+  - scripts/brand
+
+# Expo / React Native Metro resolution is most reliable with a hoisted layout
+# in pnpm monorepos. See docs/TECHNICAL_DECISIONS.md (TD-004).
+nodeLinker: hoisted
+linkWorkspacePackages: true
+minimumReleaseAgeExclude:
+  - prettier@3.10.3
+
+# One React copy across web and mobile (Expo SDK 58 pins react 19.3.0).
+overrides:
+  react: 19.3.0
+  react-dom: 19.3.0

@@ -1,0 +1,35 @@
+{
+  "name": "schoolos",
+  "private": true,
+  "description": "SchoolOS — multi-tenant school management SaaS (web, mobile, API).",
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@11.22.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev:marketing": "pnpm --filter @schoolos/marketing dev",
+    "dev:web": "pnpm --filter @schoolos/web dev",
+    "dev:mobile": "pnpm --filter @schoolos/mobile start",
+    "build": "pnpm -r --filter \"./apps/*\" --filter \"./packages/*\" run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "eslint . --max-warnings=0 && prettier --check .",
+    "format": "prettier --write .",
+    "lint:fix": "eslint . --fix && prettier --write .",
+    "test": "pnpm -r run test",
+    "brand:generate": "pnpm --filter @schoolos/brand-tools generate",
+    "validate": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@next/eslint-plugin-next": "16.5.1",
+    "@types/node": "^24.0.0",
+    "eslint": "^9.39.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

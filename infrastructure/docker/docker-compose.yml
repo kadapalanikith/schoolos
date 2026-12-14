@@ -1,0 +1,56 @@
+# Local development dependencies. Usage (from repo root):
+#   docker compose -f infrastructure/docker/docker-compose.yml up -d
+# Credentials below are development-only and rejected by the API in production.
+name: schoolos
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: schoolos
+      POSTGRES_USER: schoolos
+      POSTGRES_PASSWORD: schoolos_dev
+    ports:
+      - "127.0.0.1:${SCHOOLOS_PG_PORT:-5442}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U schoolos -d schoolos"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${SCHOOLOS_REDIS_PORT:-6389}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    profiles: ["full"]
+    build:
+      context: ../../apps/api
+      dockerfile: ../../infrastructure/docker/api.Dockerfile
+    environment:
+      SCHOOLOS_ENVIRONMENT: development
+      SCHOOLOS_DATABASE_URL: postgresql+asyncpg://schoolos_app:schoolos_app_dev@postgres:5432/schoolos
+      SCHOOLOS_MIGRATION_DATABASE_URL: postgresql+asyncpg://schoolos:schoolos_dev@postgres:5432/schoolos
+      SCHOOLOS_REDIS_URL: redis://redis:6379/0
+      SCHOOLOS_CORS_ORIGINS: '["http://localhost:3100","http://localhost:3200"]'
+    ports:
+      - "127.0.0.1:${SCHOOLOS_API_PORT:-8000}:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:

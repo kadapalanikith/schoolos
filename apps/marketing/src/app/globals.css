@@ -1,0 +1,28 @@
+@import "tailwindcss";
+@import "@schoolos/ui/styles.css";
+@source "../../../../packages/ui/src";
+
+@layer components {
+  /* Ruled "register paper" — the SchoolOS texture. Used sparingly behind heroes. */
+  .bg-register {
+    background-image:
+      linear-gradient(to right, color-mix(in oklab, var(--danger) 22%, transparent) 1px, transparent 1px),
+      repeating-linear-gradient(to bottom, transparent 0 31px, color-mix(in oklab, var(--primary) 12%, transparent) 31px 32px);
+    background-size:
+      100% 100%,
+      100% 32px;
+    background-position:
+      72px 0,
+      0 0;
+    background-repeat: no-repeat, repeat;
+  }
+  .bg-chalkboard {
+    background-color: #123a31;
+    background-image: radial-gradient(color-mix(in oklab, white 5%, transparent) 1px, transparent 1px);
+    background-size: 22px 22px;
+    color: #ecefea;
+  }
+  .reveal {
+    animation: pop-in 520ms var(--ease-enter) both;
+  }
+}

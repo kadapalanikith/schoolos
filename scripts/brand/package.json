@@ -1,0 +1,16 @@
+{
+  "name": "@schoolos/brand-tools",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Generates every SchoolOS logo, favicon and app-icon asset from vector source.",
+  "scripts": {
+    "generate": "node generate.mjs",
+    "test": "node --test verify.mjs"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "opentype.js": "^2.0.2",
+    "@fontsource/bricolage-grotesque": "^5.3.2"
+  }
+}

@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js:
+    name: JS/TS — lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --filter @schoolos/marketing --filter @schoolos/web build
+      - name: Mobile — Expo doctor and Android bundle
+        working-directory: apps/mobile
+        env: { CI: "1" }
+        run: |
+          npx expo-doctor
+          npx expo export --platform android --output-dir dist-check
+
+  api:
+    name: API — ruff, mypy, pytest (with PostgreSQL + Redis)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: schoolos
+          POSTGRES_USER: schoolos
+          POSTGRES_PASSWORD: schoolos_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U schoolos" --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      SCHOOLOS_ENVIRONMENT: test
+      SCHOOLOS_DATABASE_URL: postgresql+asyncpg://schoolos_app:schoolos_app_ci@localhost:5432/schoolos
+      SCHOOLOS_MIGRATION_DATABASE_URL: postgresql+asyncpg://schoolos:schoolos_ci@localhost:5432/schoolos
+      SCHOOLOS_REDIS_URL: redis://localhost:6379/0
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - name: Create non-owner app role (RLS applies to it)
+        run: |
+          PGPASSWORD=schoolos_ci psql -h localhost -U schoolos -d schoolos -c \
+            "CREATE ROLE schoolos_app LOGIN PASSWORD 'schoolos_app_ci' NOSUPERUSER NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO schoolos_app;"
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app
+      - run: uv run alembic upgrade head
+      - run: uv run pytest -v -rs

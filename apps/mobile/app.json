@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "SchoolOS",
+    "slug": "schoolos",
+    "scheme": "schoolos",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "app.schoolos.mobile",
+      "supportsTablet": true,
+      "config": { "usesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "app.schoolos.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "monochromeImage": "./assets/images/adaptive-icon-monochrome.png",
+        "backgroundColor": "#175647"
+      },
+      "permissions": []
+    },
+    "web": {
+      "favicon": "./assets/images/favicon.png",
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 120,
+          "resizeMode": "contain",
+          "backgroundColor": "#FBFAF7",
+          "dark": { "image": "./assets/images/splash-icon.png", "backgroundColor": "#0E1412" }
+        }
+      ]
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}

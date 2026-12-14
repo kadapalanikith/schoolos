@@ -1,0 +1,107 @@
+/* AUTO-GENERATED from packages/tokens/src/index.ts — do not edit by hand. */
+/* Regenerate: pnpm --filter @schoolos/tokens generate */
+
+:root {
+  --background: #FBFAF7;
+  --foreground: #1D1C1A;
+  --surface: #FFFFFF;
+  --surface-raised: #FFFFFF;
+  --surface-sunken: #F5F3EE;
+  --muted: #EBE8E0;
+  --muted-foreground: #5B5850;
+  --border: #DAD6CB;
+  --border-strong: #BDB8AB;
+  --input: #BDB8AB;
+  --ring: #258470;
+  --primary: #1B6A5A;
+  --primary-hover: #175647;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: #EDF7F4;
+  --primary-soft-foreground: #15463B;
+  --accent: #F5A524;
+  --accent-foreground: #121211;
+  --accent-soft: #FFF8E8;
+  --accent-soft-foreground: #6E400D;
+  --success: #15803D;
+  --success-soft: #ECFDF3;
+  --warning: #B45309;
+  --warning-soft: #FFFBEB;
+  --danger: #B91C1C;
+  --danger-soft: #FEF2F2;
+  --danger-foreground: #FFFFFF;
+  --info: #1D4ED8;
+  --info-soft: #EFF6FF;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"], .dark {
+  --background: #0E1412;
+  --foreground: #ECEFEA;
+  --surface: #131A18;
+  --surface-raised: #18201E;
+  --surface-sunken: #0A0F0D;
+  --muted: #222C29;
+  --muted-foreground: #A6AFAA;
+  --border: #222C29;
+  --border-strong: #2E3A36;
+  --input: #2E3A36;
+  --ring: #71BFAD;
+  --primary: #71BFAD;
+  --primary-hover: #A6DACD;
+  --primary-foreground: #08211C;
+  --primary-soft: #14302A;
+  --primary-soft-foreground: #A6DACD;
+  --accent: #FBBD4D;
+  --accent-foreground: #121211;
+  --accent-soft: #33270F;
+  --accent-soft-foreground: #FDD688;
+  --success: #86EFAC;
+  --success-soft: #0F2A1B;
+  --warning: #FCD34D;
+  --warning-soft: #2E2410;
+  --danger: #FCA5A5;
+  --danger-soft: #341616;
+  --danger-foreground: #121211;
+  --info: #93C5FD;
+  --info-soft: #13213D;
+  color-scheme: dark;
+}
+
+:root {
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px rgb(18 18 17 / 0.06);
+  --shadow-md: 0 2px 8px -2px rgb(18 18 17 / 0.08), 0 1px 2px rgb(18 18 17 / 0.04);
+  --shadow-lg: 0 12px 32px -8px rgb(18 18 17 / 0.14), 0 2px 6px rgb(18 18 17 / 0.05);
+  --duration-instant: 80ms;
+  --duration-fast: 140ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl: 2.25rem;
+  --text-4xl--line-height: 2.625rem;
+  --text-5xl: 3rem;
+  --text-5xl--line-height: 3.25rem;
+  --text-6xl: 3.75rem;
+  --text-6xl--line-height: 4rem;
+}

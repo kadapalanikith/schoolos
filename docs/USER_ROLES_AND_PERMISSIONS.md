@@ -1,0 +1,82 @@
+# User Roles and Permissions
+
+**Status:** P0 design. Role and permission constants are implemented in `packages/types/src/roles.ts` (client-side shaping only). **Server-side enforcement is built in P1.**
+
+## 1. Model
+
+```
+User (a person, global)
+ └─ Membership (user × school × role)   ← authorization is granted here
+      ├─ school_id
+      ├─ role: school_admin | teacher | student | parent
+      └─ status: invited | active | suspended
+PlatformRole (user × platform_admin)    ← separate, never tied to a school
+GuardianLink (parent membership × student, relationship, verified_at)
+TeachingAssignment (teacher membership × section × subject × academic_year)
+```
+
+- A **user** can hold several memberships: a teacher who is also a parent at the same school has two; a parent with children in two schools has two.
+- Every request runs under exactly one **active membership**. The server resolves `school_id` and `role` from the authenticated session and the membership record. **A `school_id` sent by a client is never trusted.** At most it selects among the user's own memberships, and it is validated.
+- Platform administrators have **no implicit access to school data**. Support access to a tenant ("break-glass") requires an explicit, time-limited, reason-logged grant that is visible to the school (P1/P4).
+
+## 2. Roles
+
+| Role | Scope | Summary |
+|---|---|---|
+| Platform Admin | Platform | Review and approve schools, manage school lifecycle, read platform audit log |
+| School Admin | One school | Configure the school, manage people and structure, oversee all operations |
+| Teacher | Assigned sections and subjects | Mark attendance, enter marks, publish notices to own classes |
+| Student | Self | Read own timetable, attendance, results, notices |
+| Parent | Linked children | Read linked children's attendance, results, fees, notices |
+
+## 3. Permission matrix
+
+Legend: ✅ allowed · 🔸 scoped (see notes) · — not allowed
+
+| Permission | Platform Admin | School Admin | Teacher | Student | Parent |
+|---|---|---|---|---|---|
+| `platform.schools.review` | ✅ | — | — | — | — |
+| `platform.schools.manage` | ✅ | — | — | — | — |
+| `platform.audit.read` | ✅ | — | — | — | — |
+| `school.settings.manage` | — | ✅ | — | — | — |
+| `school.academic_structure.manage` | — | ✅ | — | — | — |
+| `school.staff.manage` | — | ✅ | — | — | — |
+| `school.students.manage` | — | ✅ | — | — | — |
+| `school.guardians.manage` | — | ✅ | — | — | — |
+| `school.audit.read` | — | ✅ | — | — | — |
+| `attendance.mark` | — | ✅ | 🔸 assigned sections | — | — |
+| `attendance.qr.issue` | — | ✅ | 🔸 assigned sections | — | — |
+| `attendance.read.school` | — | ✅ | — | — | — |
+| `attendance.read.assigned_classes` | — | — | 🔸 | — | — |
+| `attendance.read.self` | — | — | — | 🔸 self | — |
+| `attendance.read.linked_children` | — | — | — | — | 🔸 verified links |
+| `exams.manage` | — | ✅ | — | — | — |
+| `marks.enter` | — | — | 🔸 assigned subject × section | — | — |
+| `marks.publish` | — | ✅ | — | — | — |
+| `marks.read.self` | — | — | — | 🔸 published only | — |
+| `marks.read.linked_children` | — | — | — | — | 🔸 published only |
+| `fees.manage` | — | ✅ | — | — | — |
+| `fees.read.linked_children` | — | — | — | — | 🔸 |
+| `notices.publish` | — | ✅ | 🔸 own classes | — | — |
+| `notices.read` | — | ✅ | ✅ | 🔸 audience | 🔸 audience |
+
+Invariants (unit-tested in `packages/types/test/navigation.test.ts`):
+- Students and parents can never mark attendance, enter marks or publish marks.
+- Platform admins hold no `school.*`, `attendance.*`, `marks.*` or `fees.*` permissions.
+
+## 4. Enforcement layers (P1)
+
+1. **Authentication:** session validated; user active.
+2. **Membership resolution:** active membership loaded server-side; school must be `active`.
+3. **Permission check:** a FastAPI dependency `require(permission)` against the role.
+4. **Scope check:** resource-level (assigned section, verified guardian link, self).
+5. **Database RLS:** `app.current_school_id` set per transaction; policies reject cross-tenant rows even if layers 1–4 have a bug (built and tested in P0).
+6. **Audit:** sensitive actions write to `audit_events` (append-only).
+
+## 5. Sensitive actions that must be audited
+
+Role or membership changes; guardian link creation or verification; student admission, transfer or deletion; attendance corrections after submission; marks changes after entry; marks publication; fee concessions and receipt cancellation; data exports; school status changes; platform support access.
+
+## 6. Navigation by role
+
+Defined once in `packages/types/src/navigation.ts` and used by both web (sidebar) and mobile (bottom tabs, at most 5 per role). Each destination declares the phase in which it becomes functional.
