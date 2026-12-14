@@ -79,10 +79,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+      # No `cache: pnpm` here: this job never runs `pnpm install`, so the pnpm store
+      # doesn't exist and setup-node's post-step cache save would fail.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
       # Fails on high/critical advisories. Moderate findings are reviewed in
       # docs/TESTING_REPORT.md (P1: 5 moderate, mobile build-time transitive only).
       - run: pnpm audit --audit-level high
