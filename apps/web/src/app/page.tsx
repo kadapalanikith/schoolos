@@ -13,16 +13,23 @@ export default function Home() {
       </div>
       <div className="grid gap-3">
         <Badge tone="accent" className="w-fit">
-          P0 · Foundation
+          P1 · Accounts &amp; schools
         </Badge>
         <h1 className="font-display text-4xl font-bold tracking-tight">SchoolOS workspace</h1>
         <p className="max-w-2xl text-muted-foreground">
-          This is the authenticated application. Sign-in, school onboarding and role-based access arrive in P1. Until then you can review
-          each role's navigation and the shared design system.
+          Sign in to your school or platform workspace. Staff and students use their password; parents use a one-time code sent to their
+          phone.
         </p>
+        <div className="flex flex-wrap gap-3">
+          <Button asChild size="lg">
+            <Link href="/login">
+              Sign in <ArrowRight aria-hidden />
+            </Link>
+          </Button>
+        </div>
       </div>
-      <Callout tone="info" title="Nothing here uses real data">
-        Workspace previews show structure and empty states only.
+      <Callout tone="info" title="Design previews use sample data">
+        The role previews below show each workspace's planned structure with no real data. They don't require sign-in.
       </Callout>
       <section aria-labelledby="roles-heading" className="grid gap-4">
         <h2 id="roles-heading" className="text-lg font-semibold">

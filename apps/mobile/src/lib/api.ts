@@ -1,7 +1,10 @@
 import { createApiClient } from "@schoolos/api-client";
+import { API_URL } from "./config";
+import { getAccessToken } from "./auth/tokens";
 
-/** Generous timeout for low-bandwidth mobile networks. */
+/** Bearer-token client (no cookies, so no CSRF). Generous timeout for low-bandwidth networks. */
 export const api = createApiClient({
-  baseUrl: process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000",
+  baseUrl: API_URL,
   timeoutMs: 30_000,
+  getAccessToken,
 });

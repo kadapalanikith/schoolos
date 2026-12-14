@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NAVIGATION, mobileTabs } from "../src/navigation.ts";
+import { NAVIGATION, mobileTabs, workspaceNavigation, workspaceTabs } from "../src/navigation.ts";
 import { ROLES, ROLE_PERMISSIONS, PERMISSIONS, roleCan } from "../src/roles.ts";
 
 for (const role of ROLES) {
@@ -27,4 +27,17 @@ test("students and parents can never mark attendance or publish marks", () => {
 
 test("platform admins hold no school-data permissions by default", () => {
   assert.ok(ROLE_PERMISSIONS.platform_super_admin.every((p) => p.startsWith("platform.")));
+});
+
+test("workspace navigation is derived from granted permissions", () => {
+  const ids = (perms: readonly string[]) => workspaceNavigation(perms).flatMap((g) => g.items.map((i) => i.id));
+  assert.deepEqual(ids([]), ["home", "account"]);
+  assert.ok(ids(ROLE_PERMISSIONS.parent).includes("children"));
+  assert.ok(!ids(ROLE_PERMISSIONS.parent).includes("people"));
+  assert.ok(!ids(ROLE_PERMISSIONS.school_admin).some((id) => id.startsWith("platform") || id === "applications"));
+  assert.ok(ids(ROLE_PERMISSIONS.platform_super_admin).includes("applications"));
+  assert.ok(!ids(ROLE_PERMISSIONS.platform_super_admin).includes("children"));
+  for (const role of Object.keys(ROLE_PERMISSIONS) as (keyof typeof ROLE_PERMISSIONS)[]) {
+    assert.ok(workspaceTabs(ROLE_PERMISSIONS[role]).length <= 5);
+  }
 });

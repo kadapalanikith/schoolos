@@ -14,8 +14,10 @@ import {
   Megaphone,
   PencilLine,
   ScrollText,
+  ShieldCheck,
   Settings,
   Sun,
+  UserCog,
   Users,
   Wallet,
 } from "lucide-react";
@@ -36,8 +38,10 @@ const map: Record<string, LucideIcon> = {
   megaphone: Megaphone,
   "pencil-line": PencilLine,
   "scroll-text": ScrollText,
+  "shield-check": ShieldCheck,
   settings: Settings,
   sun: Sun,
+  "user-cog": UserCog,
   users: Users,
   wallet: Wallet,
 };
