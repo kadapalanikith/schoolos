@@ -20,6 +20,7 @@ async def test_request_id_and_security_headers(client: AsyncClient) -> None:
     assert r.headers["x-request-id"] == "abc12345-test"
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
 
 
 async def test_unsafe_request_id_is_replaced(client: AsyncClient) -> None:

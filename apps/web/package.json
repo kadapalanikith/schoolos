@@ -16,7 +16,8 @@
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@schoolos/config": "workspace:*",
@@ -25,6 +26,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "@types/qrcode": "^1.5.5"
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "schoolos",
   "private": true,
-  "description": "SchoolOS — multi-tenant school management SaaS (web, mobile, API).",
+  "description": "SchoolOS \u2014 multi-tenant school management SaaS (web, mobile, API).",
   "license": "UNLICENSED",
   "packageManager": "pnpm@11.22.0",
   "engines": {
@@ -18,7 +18,8 @@
     "lint:fix": "eslint . --fix && prettier --write .",
     "test": "pnpm -r run test",
     "brand:generate": "pnpm --filter @schoolos/brand-tools generate",
-    "validate": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "validate": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "e2e": "node tests/e2e/p1-flow.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
@@ -30,6 +31,8 @@
     "globals": "^17.15.0",
     "prettier": "^3.10.3",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.75.0"
+    "typescript-eslint": "^8.75.0",
+    "playwright-core": "^1.66.0",
+    "otplib": "^12.0.1"
   }
 }

@@ -1,4 +1,112 @@
-# Testing Report: P0
+# Testing Report
+
+**Rule:** a check is reported as passing only if it actually ran and passed in the stated session. Mocked or simulated components are labelled as such.
+
+# P1 (identity, tenancy, onboarding) — final verification
+
+**Date:** 2026-12-14 · **Branch:** `feat/p1-identity-school-infrastructure` · **Machine:** Windows 11, Node 24.18, pnpm 11.22, Python 3.14, Docker 29.9.3 · **Database:** PostgreSQL 17 (`postgres:17-alpine`) · **Redis:** 7 (`redis:7-alpine`), both via `infrastructure/docker/docker-compose.yml`
+**Migration head:** `0003`
+
+## Summary
+
+| # | Check | Command | Result |
+|---|---|---|---|
+| 1 | API lint / format | `ruff check .` · `ruff format --check .` | ✅ all checks passed · 73 files formatted |
+| 2 | API types (mypy strict) | `mypy app` | ✅ 53 source files, 0 issues |
+| 3 | **API suite against real PostgreSQL + Redis** (runtime role `schoolos_app`: non-owner, `NOBYPASSRLS`) | `pytest -q` with `SCHOOLOS_DATABASE_URL`, `SCHOOLOS_MIGRATION_DATABASE_URL`, `SCHOOLOS_REDIS_URL` exported | ✅ **138 passed, 0 failed, 0 skipped** (125 s) |
+| 4 | Migrations on the dev database (with data) | `alembic downgrade 0002` → `alembic upgrade head` | ✅ `0003 (head)`; credentials copied back and forth |
+| 5 | Migrations on an empty database | `upgrade head` → `downgrade base` → `upgrade head` | ✅ 14 tables at head; only `alembic_version` at base |
+| 6 | JS lint (ESLint 0 warnings + Prettier) | `pnpm lint` | ✅ |
+| 7 | Typecheck (all projects incl. web, marketing, mobile) | `pnpm typecheck` | ✅ |
+| 8 | JS unit tests | `pnpm test` | ✅ **80/80**: tokens 39, types 18, brand 17, api-client 6 |
+| 9 | Web + marketing production builds | `pnpm --filter @schoolos/marketing --filter @schoolos/web build` | ✅ marketing 13 static pages, web 56 |
+| 10 | Mobile Android bundle | `npx expo export --platform android` | ✅ Hermes bundle 5.4 MB |
+| 11 | **P1 browser E2E** (real API in development mode, **production** builds of web and marketing, system Chrome) | `pnpm e2e` | ✅ **20/20 steps** |
+| 12 | CSP violations on key pages (web `/login`, `/invite`, `/reset-password`; marketing `/`, `/register`) | Playwright console capture (script outside repo) | ✅ 0 violations |
+| 13 | Dependency audit (JS) | `pnpm audit` | 🟡 5 moderate, 0 high/critical — all transitive in mobile build tooling (see below) |
+| 14 | Dependency audit (Python) | `uvx pip-audit -r <uv export --no-dev> --disable-pip --no-deps` | ✅ no known vulnerabilities |
+| 15 | **Shared-user attack reproduced, then shown fixed** | probe as `schoolos_app` at revision 0002 and at 0003 (script outside repo) | ✅ see "Tenant ↔ identity boundary" |
+
+**Totals:** 138 API tests + 80 JS unit tests = **218 automated tests passing**, plus the 20-step E2E.
+
+### API tests per file
+
+| File | Tests | Covers |
+|---|---|---|
+| `test_app.py` | 8 | app factory, error envelope, security headers incl. API CSP |
+| `test_audit.py` | 7 | append-only audit (app role **and** owner), metadata filtering, denial records |
+| `test_auth_otp.py` | 18 | parent OTP: expiry, single use, attempts, cooldown, limits, enumeration, logging |
+| `test_auth_sessions.py` | 21 | password + MFA, cookie/CSRF, mobile rotation + reuse detection, expiry, revocation, hashes only |
+| `test_guardians.py` | 10 | guardian link lifecycle; parents see only verified links |
+| **`test_identity_boundary.py`** | **19** | **new:** tenant ↔ global identity boundary (below) |
+| `test_onboarding.py` | 9 | registration, duplicates, approval/rejection, concurrency, suspension |
+| `test_rbac.py` | 9 | registry parity, deny by default, route enumeration, role boundaries |
+| **`test_sms_guard.py`** | **6** | **new:** SMS destination allow-list, hourly/daily budget, audit, invite-time check |
+| `test_sms_provider.py` | 15 | MSG91 adapter contract (HTTP **mocked**), error classes, no-retry on timeout, no secret logging, production config |
+| `test_tenancy_p1.py` | 10 | RLS on every P1 table under the non-owner role; cross-school API attempts |
+| `test_tenant_isolation.py` | 6 | P0 RLS foundation |
+
+### Tenant ↔ identity boundary (migration 0003)
+
+Reproduction with the runtime role inside school A's transaction, for a teacher who is a member of schools A and B:
+
+| Attempt | At 0002 | At 0003 |
+|---|---|---|
+| `UPDATE users SET email=…, status=…` on the shared teacher | `UPDATE 1` (**succeeded**) | `UPDATE 0` |
+| `SELECT password_hash FROM users` | returned the hash | column no longer exists in `users`; `user_credentials` returns 0 rows to a tenant |
+| `UPDATE memberships SET role='school_admin'` | allowed | rejected by `memberships_guard` |
+
+`test_identity_boundary.py` (all as `schoolos_app`, real PostgreSQL):
+- no identity column of a shared member can be updated from a school transaction (email, phone, name, status, login ID, last login), not even the acting admin's own row;
+- `user_credentials` is invisible and unwritable to tenants; secret columns are gone from `users`;
+- tenants can create only un-activated invitees (not `active`, `suspended`, or with a sign-in time), and nothing without a school context;
+- no DELETE on `users`, `user_credentials`, `memberships` from tenant **or** identity scope;
+- school A cannot see, suspend, revoke, re-role or un-accept school B's membership of the shared person;
+- membership `role`, `user_id`, `school_id`, `created_by` and `accepted_at` are immutable (5 parametrized cases);
+- a school can't create an already-accepted or `active` staff membership, set or force acceptance, or activate an unaccepted one; the person themself can;
+- a school can't add a platform staff account (DB error and a clean API `409 member_not_allowed`, not a 500);
+- an invitation can't name a different person or role than its membership; a guardian link can't target a teacher or admin membership;
+- even platform scope can't change a membership's role; identity scope can't modify memberships;
+- **legitimate multi-school use** works end to end through the API: school B invites a teacher from school A by email, the existing person is reused (name not overwritten), suspend → reactivate before acceptance returns to `invited` (regression for the old global-password check), school B can't start recovery for them, acceptance requires the existing password, and the teacher then signs in with both schools as workspaces.
+
+### E2E steps (`tests/e2e/p1-flow.mjs`)
+
+Marketing registration · duplicate refused · status pending · registration grants no access · operator CLI super admin + activation + MFA enrolment · approval · platform audit · school admin accepts invitation + MFA · approved school only reaches setup · setup → active · add parent, student, pending guardian link · parent OTP sign-in (dev SMS outbox) · pending link shows no data · parent blocked from admin APIs · verify link → child visible · revoke → access removed · school audit shows lifecycle · suspend school → members locked out · sign-out invalidates session · no uncaught page errors. **20/20 passed.**
+
+How to run: start Postgres/Redis (compose), the API (`python -m uvicorn app.main:app --port 8000`, development mode), and web/marketing (`pnpm --filter @schoolos/web start`, `pnpm --filter @schoolos/marketing start` after building, or the `dev` scripts). Export `SCHOOLOS_SECRET_KEY` with the **same value the API uses** (the script runs the operator CLI); the API's built-in development default applies if `apps/api/.env` sets none. Then `pnpm e2e`. Screenshots go to `E2E_SHOTS_DIR` (default: OS temp).
+
+### Dependency audit detail
+
+| Severity | Package | Path | Assessment |
+|---|---|---|---|
+| moderate ×2 | `minimatch` <11.0.8 | `apps/mobile › expo › @expo/fingerprint` | build-time tooling only; not shipped in web/API; update with the next Expo patch |
+| moderate ×3 | `css-what` <8.1.0 | `apps/mobile › react-native-svg › css-select` (also via `lucide-react-native`) | parses SVG CSS selectors from bundled icon assets, not user input; update when `react-native-svg` bumps `css-select` |
+
+CI now runs `pnpm audit --audit-level high` and `pip-audit` (TD-031); it has **not** run on GitHub yet (nothing pushed).
+
+## What was mocked or not verified
+
+| Item | Status |
+|---|---|
+| **Production SMS (MSG91)** | **Not verified.** All OTP delivery in tests and E2E used the development outbox; the MSG91 adapter is tested only against a **mocked** HTTP transport built from the official API reference. No real SMS was sent. Staging verification with DLT-approved templates is required (`docs/integrations/SMS_PROVIDER_MSG91.md` §6) |
+| Production email | No provider exists; dev outbox in tests/E2E (TD-025) |
+| GitHub Actions CI (incl. the new dependency-audit job) | Not run: nothing pushed |
+| Mobile on a device/emulator | Not run; typecheck and Android bundle only |
+| iOS bundle | Not rebuilt in this session |
+| Screen-reader walkthrough, Lighthouse | Not run |
+
+## Problems found and fixed during P1 verification
+
+1. **Shared-users tenant isolation (security):** migration 0002 let a school update or read the credentials of a person shared with another school, repoint memberships and change roles in place. Fixed by migration 0003 (TD-028).
+2. **Reactivation logic:** reactivating a suspended, never-accepted membership made it `active` if the person had a password from **another** school. Now based on per-school `accepted_at`.
+3. **SMS spend:** no global cap and international numbers accepted for parents (TD-029).
+4. **No CSP** on web/marketing/API (TD-032).
+5. **No dependency scanning** in CI (TD-031).
+6. Test environment: integration tests need the DB/Redis URLs **exported** (the API reads `.env`, but the tests read `os.environ`); without them 11 tests fail with `KeyError` and 5 skip. Documented in HANDOFF.
+
+---
+
+## P0 report (historical, 2026-12-14)
 
 **Date:** 2026-12-14 · **Machine:** Windows 11, Node 24.18, pnpm 11.22, Python 3.14.7, uv 0.12.5, Docker 29.9
 **Rule:** a check is reported as passing only if it actually ran and passed in this session.

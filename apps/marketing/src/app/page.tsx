@@ -96,7 +96,7 @@ const roadmap: Array<{ phase: string; title: string; body: string; status: Statu
 const faqs = [
   {
     q: "Can my school use SchoolOS today?",
-    a: "Not yet. SchoolOS is in active development. You can register your school's interest now; we will contact schools for early access as each phase becomes ready.",
+    a: "Not yet for daily operations. SchoolOS is in active development. You can register your school now: every application is reviewed, and approved schools get early access to each module as it becomes ready.",
   },
   {
     q: "How does school registration work?",
@@ -355,14 +355,14 @@ export default function HomePage() {
                 name: "Early access",
                 who: "Pilot schools helping shape SchoolOS",
                 points: ["Core modules as each phase ships", "Direct line to the product team", "Help moving your existing records"],
-                cta: "Register interest",
+                cta: "Register your school",
                 featured: false,
               },
               {
                 name: "School",
                 who: "A single school, any size",
                 points: ["Every module and every role", "Web, Android and iOS apps", "Parents and students never pay to use the apps"],
-                cta: "Register interest",
+                cta: "Register your school",
                 featured: true,
               },
               {

@@ -25,4 +25,4 @@ export interface ReadinessResponse extends HealthResponse {
 export type SchoolId = string & { readonly __brand: "SchoolId" };
 export type UserId = string & { readonly __brand: "UserId" };
 
-export type SchoolStatus = "pending_review" | "active" | "suspended" | "rejected" | "archived";
+export type SchoolStatus = "approved" | "active" | "suspended" | "archived";

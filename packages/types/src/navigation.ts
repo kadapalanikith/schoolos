@@ -1,4 +1,4 @@
-import type { Role } from "./roles";
+import type { Permission, Role } from "./roles";
 
 /** Development phase in which a destination becomes functional. */
 export type Phase = "P1" | "P2" | "P3" | "P4";
@@ -27,7 +27,7 @@ export interface NavGroup {
  * grouped by task rather than by database entity.
  */
 export const NAVIGATION: Record<Role, NavGroup[]> = {
-  platform_admin: [
+  platform_super_admin: [
     {
       label: null,
       items: [
@@ -344,4 +344,97 @@ export function mobileTabs(role: Role): NavItem[] {
 
 export function findNavItem(role: Role, path: string): NavItem | undefined {
   return NAVIGATION[role].flatMap((g) => g.items).find((i) => i.path === path);
+}
+
+/* ------------------------------------------------------------------------------------
+ * Authenticated workspace navigation (P1+). Items are shown only when the server-granted
+ * session permissions include `permission` — derived, never hard-coded per role. Hiding an
+ * item is a convenience: every endpoint behind it enforces the same permission server-side.
+ * ---------------------------------------------------------------------------------- */
+
+export interface WorkspaceNavItem {
+  id: string;
+  label: string;
+  /** Path relative to the workspace root ("" = home). */
+  href: string;
+  icon: string;
+  /** Required permission, or null for items every signed-in user sees. */
+  permission: Permission | null;
+  mobileTab?: boolean;
+}
+
+export interface WorkspaceNavGroup {
+  label: string | null;
+  items: WorkspaceNavItem[];
+}
+
+export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
+  { label: null, items: [{ id: "home", label: "Home", href: "", icon: "house", permission: null, mobileTab: true }] },
+  {
+    label: "Platform",
+    items: [
+      { id: "platform-overview", label: "Overview", href: "platform", icon: "layout-dashboard", permission: "platform.schools.review" },
+      {
+        id: "applications",
+        label: "School applications",
+        href: "platform/applications",
+        icon: "inbox",
+        permission: "platform.schools.review",
+        mobileTab: true,
+      },
+      {
+        id: "schools",
+        label: "Schools",
+        href: "platform/schools",
+        icon: "building-2",
+        permission: "platform.schools.manage",
+        mobileTab: true,
+      },
+      { id: "platform-audit", label: "Audit log", href: "platform/audit", icon: "scroll-text", permission: "platform.audit.read" },
+    ],
+  },
+  {
+    label: "School",
+    items: [
+      { id: "setup", label: "School profile", href: "school/setup", icon: "settings", permission: "school.settings.manage" },
+      { id: "people", label: "People", href: "school/people", icon: "users", permission: "school.staff.manage", mobileTab: true },
+      { id: "students", label: "Students", href: "school/students", icon: "id-card", permission: "school.students.manage" },
+      { id: "guardians", label: "Guardians", href: "school/guardians", icon: "shield-check", permission: "school.guardians.manage" },
+      { id: "school-audit", label: "Audit log", href: "school/audit", icon: "scroll-text", permission: "school.audit.read" },
+    ],
+  },
+  {
+    label: "Family",
+    items: [
+      {
+        id: "children",
+        label: "My children",
+        href: "children",
+        icon: "users",
+        permission: "students.read.linked_children",
+        mobileTab: true,
+      },
+    ],
+  },
+  {
+    label: null,
+    items: [{ id: "account", label: "Account & security", href: "account", icon: "user-cog", permission: null, mobileTab: true }],
+  },
+];
+
+/** Navigation for a session: only items whose permission the server granted. */
+export function workspaceNavigation(permissions: readonly string[]): WorkspaceNavGroup[] {
+  const granted = new Set(permissions);
+  return WORKSPACE_NAVIGATION.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => i.permission === null || granted.has(i.permission)),
+  })).filter((g) => g.items.length > 0);
+}
+
+/** At most five bottom tabs on mobile. */
+export function workspaceTabs(permissions: readonly string[]): WorkspaceNavItem[] {
+  return workspaceNavigation(permissions)
+    .flatMap((g) => g.items)
+    .filter((i) => i.mobileTab)
+    .slice(0, 5);
 }

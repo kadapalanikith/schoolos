@@ -12,7 +12,28 @@ request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 )
 
 # Never log these keys' values — children's personal data and secrets.
-REDACT_KEYS = {"password", "token", "authorization", "cookie", "aadhaar", "phone", "email", "otp"}
+# Exact keys whose values are always redacted.
+REDACT_KEYS = {"phone", "email", "code", "variables", "secret", "body"}
+# Any key containing one of these fragments is redacted (e.g. "access_token", "msg91_auth_key").
+REDACT_FRAGMENTS = (
+    "password",
+    "token",
+    "secret",
+    "authorization",
+    "cookie",
+    "aadhaar",
+    "otp",
+    "authkey",
+    "auth_key",
+    "api_key",
+)
+
+
+def is_sensitive_key(key: str) -> bool:
+    k = key.lower()
+    if k.endswith("_masked"):
+        return False
+    return k in REDACT_KEYS or any(f in k for f in REDACT_FRAGMENTS)
 
 
 class JsonFormatter(logging.Formatter):
@@ -27,7 +48,7 @@ class JsonFormatter(logging.Formatter):
         extra = getattr(record, "ctx", None)
         if isinstance(extra, dict):
             payload.update(
-                {k: ("[redacted]" if k.lower() in REDACT_KEYS else v) for k, v in extra.items()}
+                {k: ("[redacted]" if is_sensitive_key(k) else v) for k, v in extra.items()}
             )
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)

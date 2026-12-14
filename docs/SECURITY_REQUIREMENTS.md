@@ -2,7 +2,9 @@
 
 SchoolOS processes **children's personal data and academic records**. Security is a product requirement, not a later hardening task.
 
-Status legend: **Built** (implemented and tested in P0) · **P1–P4** (required in that phase) · **Policy** (organisational).
+Status legend: **Built** (implemented and tested) · **P2–P4** (required in that phase) · **Deferred** (planned for P1, moved; see HANDOFF) · **Policy** (organisational).
+
+_Updated for P1 (2026-12-14). Test references are files under `apps/api/tests/`._
 
 ## 1. Threat model summary
 
@@ -17,24 +19,28 @@ Status legend: **Built** (implemented and tested in P0) · **P1–P4** (required
 
 | Requirement | Status |
 |---|---|
-| Tenant derived from the authenticated membership; client-supplied `school_id` never trusted | Designed; enforced in P1 |
+| Tenant derived from the authenticated membership; client-supplied `school_id` never trusted | **Built and tested** (`test_tenancy_p1.py`): no endpoint accepts a `school_id`; the active context is stored on the server-side session |
 | PostgreSQL RLS (`ENABLE` + `FORCE`) on every tenant table; app role is non-owner and `NOBYPASSRLS` | **Built** |
 | Fail closed: no tenant context means zero rows | **Built and tested** |
 | Cross-tenant writes rejected by `WITH CHECK` | **Built and tested** |
 | Tenant context transaction-scoped (no leakage across pooled connections) | **Built and tested** |
-| Per-table cross-tenant tests for every new table | Required from P1 |
-| Platform support access is time-limited, reason-logged and visible to the school | P1 |
+| Per-table cross-tenant tests for every new table | **Built** for every P1 tenant table (`test_tenancy_p1.py`); required for every new table |
+| Scopes: `app.scope` (`identity` / `platform` / `registration`) limits non-tenant tables (users, platform audit, applications) to the code paths that need them | **Built and tested** |
+| A school cannot modify a person shared with another school or the platform: no tenant UPDATE/DELETE on `users`; credentials in `user_credentials` (identity/platform scope only); membership person/role immutable; only the member can accept a membership; schools can't add platform staff; invitations and guardian links bound by composite FKs (migration 0003, TD-028) | **Built and tested** (`test_identity_boundary.py`, 19 tests, non-owner role) |
+| Platform support access is time-limited, reason-logged and visible to the school | **Deferred** (P2+). Today platform scope has **no** RLS access to `students` or `guardian_links`; it reads school status/profile, membership rows (for counts and creating the first admin) and audit events only |
 
-## 3. Authentication and sessions (P1)
+## 3. Authentication and sessions (built in P1)
 
-- Passwords hashed with **Argon2id** (OWASP-recommended parameters); minimum 8 characters; checked against a breached-password list; no composition rules.
-- Login, OTP and reset endpoints rate-limited per IP and per account (Redis). Generic error messages (no account enumeration).
-- **MFA (TOTP) required for platform admins and school admins.**
-- Web sessions use opaque server-side session IDs in `HttpOnly; Secure; SameSite=Lax` cookies with CSRF protection for state-changing requests. Mobile uses short-lived access tokens plus a rotating refresh token in the OS keystore (`expo-secure-store`; storage module **built**).
-- Only token **hashes** are stored server-side. Sessions can be revoked individually or all at once. Re-authentication is required for sensitive actions.
-- Staff (school admins, teachers) and platform admins sign in with email or phone plus password (and MFA for admins). Parents use phone OTP (§3.1).
+- Passwords hashed with **Argon2id** (t=3, m=64 MiB, p=4); minimum **10** characters, maximum 128; rejected if on a built-in common-password list or made of fewer than 4 distinct characters. No composition rules. Hashes live in `user_credentials`, unreachable from any school transaction (TD-028). _Checking against a full breached-password corpus (k-anonymity API or offline list) is **required before production** (TD-022)._
+- Login, OTP, reset, activation and invitation endpoints are rate-limited per IP and per identifier (Redis, fixed windows, keys are keyed hashes). Errors are generic (no account enumeration): `test_auth_sessions.py`.
+- **MFA (TOTP) required for platform super admins and school admins.** Enrolment is forced at first sign-in; the TOTP secret is encrypted (AES-GCM, key derived from `SCHOOLOS_SECRET_KEY`); codes are single-use per time step (replay rejected).
+- **Web:** opaque random session token in `__Host-schoolos_session` (`HttpOnly; Secure; SameSite=Lax; Path=/`); only its HMAC is stored. Unsafe methods need `X-CSRF-Token` equal to the readable `schoolos_csrf` cookie (an HMAC bound to the session) **and** an allowed `Origin`. Idle timeout 120 min, absolute 12 h.
+- **Mobile:** 15-minute bearer access token plus a **rotating** refresh token kept only in `expo-secure-store` (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`). Reusing an already-rotated refresh token revokes the session (theft detection). The client refreshes single-flight so legitimate concurrent requests cannot trigger that. Idle 30 days, absolute 90 days.
+- Sessions can be listed and revoked individually, or all at once; password change/reset revokes other sessions. Re-authentication: password change needs the current password; accepting an invitation as an existing user needs that user's password. _General step-up re-authentication (recent password/TOTP) for other sensitive actions — admin-started recovery, granting `school_admin`, platform approve/suspend — is **required before production**. P1 mitigations: MFA at sign-in for every admin, 120-minute idle / 12-hour absolute web sessions, full audit._
+- Staff and platform admins sign in with email + password (+ MFA for admins); students with a school-issued login ID (`admission@school-slug`) + password; parents with phone OTP (§3.1). An OTP session can only enter **parent** contexts, never staff or admin ones.
+- **No shared or universal accounts.** Every account is created by invitation or operator CLI with a single-use, expiring token (activation 24 h, invitation 7 days, self-service reset 30 min, admin-started recovery 24 h); tokens are stored only as hashes. There is no default super admin.
 
-### 3.1 Parent authentication: phone number + OTP (decision approved 2026-12-14, TD-017; implementation P1)
+### 3.1 Parent authentication: phone number + OTP (TD-017; **built and tested** in P1, `test_auth_otp.py`, 18 tests)
 
 **Flow:** the parent enters a phone number. `POST /auth/otp/request` responds the same way whatever the outcome. The parent enters the code. `POST /auth/otp/verify` returns a session. The server then loads the parent's memberships and **verified** guardian links.
 
@@ -43,22 +49,22 @@ Status legend: **Built** (implemented and tested in P0) · **P1–P4** (required
 | Phone format | Normalised to E.164 (`+91XXXXXXXXXX`) server-side before any lookup or rate-limit key |
 | Code | 6 digits from a CSPRNG (`secrets.randbelow`); **single-use** |
 | Expiry | **5 minutes** from issue; a new request invalidates the previous code |
-| Storage | Only an **HMAC-SHA256(server_pepper, challenge_id \| code)** is stored, in Redis with a 5-minute TTL; never the plaintext code |
+| Storage | Only an **HMAC-SHA256(derived OTP key, challenge_id \| code)** is stored, in Redis with a 5-minute TTL; never the plaintext code. Verify-and-consume is one atomic Lua script |
 | Verification attempts | **Max 5 wrong attempts per code**, then the challenge is burned and a new code is required. Comparison is constant-time |
 | Resend cooldown | **60 seconds** between codes to the same number |
-| Rate limits (Redis, sliding window) | Per phone: 5 code requests per hour, 10 per day. Per IP: 20 requests per hour. Per phone verification failures: 10 per hour, then a 30-minute lock. Global circuit breaker on SMS spend |
-| Enumeration prevention | `otp/request` **always** returns `202 {"status":"sent_if_eligible","retry_after":60}`, whether or not the number belongs to a parent, and an SMS is sent **only** if it matches an active parent membership. Response timing is equalised (constant minimum duration, SMS dispatch in the background worker). Verify failures always return the same `invalid_or_expired_code` error. Rate-limit responses are identical for known and unknown numbers |
+| Rate limits (Redis, fixed window) | Per phone: 5 code requests per hour, 10 per day. Per IP: 20 requests per hour; 60 verify attempts per hour. Per phone verification failures: 10, then a 30-minute lock. **Built (TD-029):** every SMS passes a guard with a destination country allow-list (default India only) and a global hourly/daily budget (`SCHOOLOS_SMS_HOURLY_BUDGET` 500, `SCHOOLOS_SMS_DAILY_BUDGET` 3000); refusals are audited `denied` and logged `sms_guard_refused`; parents with numbers outside the allow-list can't be added. Tested in `test_sms_guard.py`. MSG91 panel spend alerts are still required |
+| Enumeration prevention | `otp/request` **always** returns `202 {"status":"sent_if_eligible","retry_after":60}`, whether or not the number belongs to a parent, and an SMS is sent **only** if it matches an active parent membership. Unknown numbers get a decoy challenge so the server does the same Redis work, and SMS dispatch runs after the response (FastAPI background task), so timing does not depend on the provider call. Verify failures always return the same `invalid_or_expired_code` error. Rate-limit responses are identical for known and unknown numbers |
 | Logging | **OTP values are never logged**, traced, put in error reports or sent to analytics. Phone numbers are masked in logs (`+91******3210`); `otp`, `code` and `phone` are on the logger redaction list. The SMS body is never logged |
 | Development | SMS goes to the development outbox (see `docs/integrations/SMS_PROVIDER_MSG91.md`); production refuses the development provider |
-| Abuse signals | Failed-verify spikes and request floods emit security events and alerts |
+| Abuse signals | Lockouts and rate-limit denials are audited (`auth.otp.*`). _Alerting on spikes: **deferred** to P4 monitoring_ |
 | Session | After a successful verify: a mobile refresh token (keystore) or a web session cookie, per §3. The OTP challenge is deleted |
 | Audit | Login success and lockouts are recorded (masked phone, request ID), never the code |
 
 **Authorization after login:** an authenticated phone number grants **nothing by itself**. Parent data access requires an active `parent` membership in that school **and** a `guardian_links` row with `verified_at` set (verification by school staff during admission or linking). Every parent query is scoped to `student_id IN (verified links)` in the service layer, *and* RLS limits it to the school. Unverified links show the parent "Waiting for the school to confirm your child" with no student data.
 
-## 4. Authorization (P1)
+## 4. Authorization (built in P1)
 
-Permission and scope checks happen in the service layer for every endpoint, with deny-by-default routing tests. See [USER_ROLES_AND_PERMISSIONS.md](./USER_ROLES_AND_PERMISSIONS.md). Client-side permission checks shape the UI only.
+Every protected endpoint declares its permissions with `require(...)` (central registry `app/core/rbac.py`, mirrored and checked against `packages/types`). Permissions come from the server-side active context, not the client. A route-enumeration test fails if any non-public route answers without authentication (`test_rbac.py`). School admins cannot grant `platform_super_admin` or any role outside their permission (`can_grant`). A school in `approved` (setup pending) status grants its admins only `school.settings.manage`; suspended or archived schools deny every member. See [USER_ROLES_AND_PERMISSIONS.md](./USER_ROLES_AND_PERMISSIONS.md). Client-side permission checks shape the UI only.
 
 ## 5. Web and API protections
 
@@ -68,7 +74,7 @@ Permission and scope checks happen in the service layer for every endpoint, with
 | Validation errors never echo submitted values (prevents PII leaking into logs and clients) | **Built and tested** |
 | Request IDs (sanitised if client-supplied) on every response | **Built and tested** |
 | Security headers: API `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`; web `nosniff`, frame deny, referrer policy, `Permissions-Policy` | **Built** |
-| Content-Security-Policy with nonces for the web app | P1 |
+| Content-Security-Policy | **Baseline built** (TD-032): web + marketing same-origin script/connect/img/form, `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'`; API `default-src 'none'`. Verified: 0 CSP violations on key pages, E2E 20/20 under the production policy. **Nonce-based policy (no `'unsafe-inline'`) and violation reporting: required before production** |
 | CORS allow-list from configuration; wildcard refused in production | **Built and tested** |
 | Development credentials refused in production configuration | **Built and tested** |
 | OpenAPI and docs disabled in production | **Built** |
@@ -92,7 +98,7 @@ Uploads go directly to S3 via short-lived pre-signed URLs, with server-side vali
 
 ## 8. Audit trail
 
-Append-only `audit_events` with RLS and an INSERT/SELECT-only grant (**built and tested**). It records who, what, when, from where (IP, request ID) and which entity, but never raw personal data. The audited actions are listed in USER_ROLES_AND_PERMISSIONS.md §5.
+Append-only `audit_events` (per school) and `platform_audit_events` with RLS, INSERT/SELECT-only grants **and** triggers that reject UPDATE/DELETE for every role including the owner (**built and tested**, `test_audit.py`). Failed sign-ins and denials are written in their own transaction so a rolled-back request cannot erase them. Entries carry outcome (`success`/`denied`/`failure`), actor role and request ID; metadata is filtered so passwords, codes and tokens can never be stored. It records who, what, when, from where (IP, request ID) and which entity, but never raw personal data. The audited actions are listed in USER_ROLES_AND_PERMISSIONS.md §5.
 
 ## 9. Privacy and DPDP Act 2023 alignment (Policy + P1–P3)
 
@@ -117,9 +123,10 @@ JSON logs carry request IDs and **redact sensitive keys** (password, token, auth
 
 ## 12. Secrets and supply chain
 
+- `SCHOOLOS_SECRET_KEY` (≥ 32 characters, not the development placeholder) is required in production; all token hashes, OTP MACs, CSRF values and TOTP encryption keys are derived from it with HMAC-based key separation. Rotating it invalidates sessions and outstanding links.
 - No credentials in the repository. `.env*` files are gitignored; examples contain only development placeholders, which the API rejects in production.
 - Production secrets live in AWS Secrets Manager and are injected at runtime.
-- Lockfiles are committed (`pnpm-lock.yaml`, `uv.lock`); CI installs with frozen lockfiles; pnpm 11 supply-chain policy is on. Dependabot or Renovate and `pip-audit`/`pnpm audit` run in CI (P1).
+- Lockfiles are committed (`pnpm-lock.yaml`, `uv.lock`); CI installs with frozen lockfiles; pnpm 11 supply-chain policy is on. `pnpm audit --audit-level high` and `pip-audit` run in CI (**built**, TD-031; not yet run on GitHub because nothing is pushed). Local run 2026-12-14: pip-audit 0 known vulnerabilities; pnpm 5 moderate, all transitive in mobile build tooling. Dependabot/Renovate: **required before production**.
 - Containers run as a non-root user (**built** in `api.Dockerfile`).
 
 ## 13. Verification plan

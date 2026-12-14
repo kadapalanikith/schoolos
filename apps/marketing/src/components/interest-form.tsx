@@ -7,9 +7,8 @@ import { type FormEvent, useState } from "react";
 const BOARDS = ["State Board", "CBSE", "ICSE", "Other"] as const;
 
 /**
- * Registration-interest form. P0 has no backend for this: on submit it opens the
- * visitor's email app with a pre-filled message. Self-service registration with
- * platform approval is implemented in P1.
+ * Contact form: opens the visitor's email app with a pre-filled message (no backend).
+ * School registration uses <RegistrationForm>, which submits to the SchoolOS API.
  */
 export function InterestForm({ email, kind }: { email: string; kind: "register" | "contact" }) {
   const [errors, setErrors] = useState<Record<string, string>>({});

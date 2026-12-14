@@ -51,7 +51,7 @@ const ROLES: Array<{ role: Role; Icon: typeof School; promise: string; jobs: str
     ],
   },
   {
-    role: "platform_admin",
+    role: "platform_super_admin",
     Icon: Building2,
     promise: "Approve and support schools safely, at scale.",
     jobs: [
