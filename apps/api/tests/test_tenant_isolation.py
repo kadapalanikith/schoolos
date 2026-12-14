@@ -43,7 +43,9 @@ async def two_schools(
     _, owner = engines
     a, b = uuid.uuid4(), uuid.uuid4()
     async with owner.begin() as c:
-        # The owner is also subject to FORCE RLS, so it seeds each school in its own context.
+        # The owner is also subject to FORCE RLS, so it seeds each school in its own
+        # context. Creating schools is a platform operation (policy school_insert).
+        await c.execute(text("SELECT set_config('app.scope', 'platform', true)"))
         for sid in (a, b):
             await c.execute(
                 text("SELECT set_config('app.current_school_id', :s, true)"), {"s": str(sid)}
@@ -60,16 +62,9 @@ async def two_schools(
                 ),
                 {"s": sid},
             )
+    # No teardown: audit records are append-only by design (a trigger rejects DELETE even
+    # for the owner), and they reference these schools. Test schools use unique slugs.
     yield a, b
-    async with owner.begin() as c:
-        await c.execute(text("ALTER TABLE audit_events NO FORCE ROW LEVEL SECURITY"))
-        await c.execute(text("ALTER TABLE schools NO FORCE ROW LEVEL SECURITY"))
-        await c.execute(
-            text("DELETE FROM audit_events WHERE school_id = ANY(:ids)"), {"ids": [a, b]}
-        )
-        await c.execute(text("DELETE FROM schools WHERE id = ANY(:ids)"), {"ids": [a, b]})
-        await c.execute(text("ALTER TABLE audit_events FORCE ROW LEVEL SECURITY"))
-        await c.execute(text("ALTER TABLE schools FORCE ROW LEVEL SECURITY"))
 
 
 async def test_no_tenant_context_sees_nothing(engines, two_schools) -> None:

@@ -9,6 +9,7 @@ Conventions (see docs/DATABASE_DESIGN.md):
 
 import uuid
 from datetime import datetime
+from typing import Any, ClassVar
 
 from sqlalchemy import DateTime, ForeignKey, MetaData, func, text
 from sqlalchemy.dialects.postgresql import UUID
@@ -31,6 +32,17 @@ class IdMixin:
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
     )
+
+
+class InsertOnlyIdMixin:
+    """For rows inserted from a scope that may not read them back (public registration,
+    audit writes, a school creating a not-yet-member user). The id is generated
+    client-side and server defaults are not fetched, so INSERT issues no RETURNING clause
+    (RETURNING requires SELECT access under row-level security)."""
+
+    __mapper_args__: ClassVar[dict[str, Any]] = {"eager_defaults": False}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
 
 class TimestampMixin:

@@ -1,3 +1,26 @@
-from app.models.tenancy import AuditEvent, School
+from app.models.identity import (
+    AccountToken,
+    AuthSession,
+    GuardianLink,
+    Invitation,
+    Membership,
+    PlatformRoleAssignment,
+    Student,
+    User,
+)
+from app.models.tenancy import AuditEvent, PlatformAuditEvent, School, SchoolApplication
 
-__all__ = ["AuditEvent", "School"]
+__all__ = [
+    "AccountToken",
+    "AuditEvent",
+    "AuthSession",
+    "GuardianLink",
+    "Invitation",
+    "Membership",
+    "PlatformAuditEvent",
+    "PlatformRoleAssignment",
+    "School",
+    "SchoolApplication",
+    "Student",
+    "User",
+]

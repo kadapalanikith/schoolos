@@ -27,7 +27,7 @@ export interface NavGroup {
  * grouped by task rather than by database entity.
  */
 export const NAVIGATION: Record<Role, NavGroup[]> = {
-  platform_admin: [
+  platform_super_admin: [
     {
       label: null,
       items: [

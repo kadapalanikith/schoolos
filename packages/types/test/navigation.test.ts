@@ -26,5 +26,5 @@ test("students and parents can never mark attendance or publish marks", () => {
 });
 
 test("platform admins hold no school-data permissions by default", () => {
-  assert.ok(ROLE_PERMISSIONS.platform_admin.every((p) => p.startsWith("platform.")));
+  assert.ok(ROLE_PERMISSIONS.platform_super_admin.every((p) => p.startsWith("platform.")));
 });

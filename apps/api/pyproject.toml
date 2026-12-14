@@ -7,12 +7,16 @@ readme = "README.md"
 dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.32",
-  "pydantic>=2.9",
+  "pydantic[email]>=2.9",
   "pydantic-settings>=2.6",
   "sqlalchemy[asyncio]>=2.0.36",
   "asyncpg>=0.30",
   "alembic>=1.14",
   "redis>=5.2",
+  "argon2-cffi>=25.1.0",
+  "cryptography>=51.0.1",
+  "pyotp>=2.12.5",
+  "httpx>=0.29.0",
 ]
 
 [dependency-groups]
@@ -29,9 +33,12 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-per-file-ignores = { "tests/*" = ["E501"], "alembic/versions/*" = ["E501", "S608"] }
+per-file-ignores = { "tests/*" = ["E501", "S105", "S106", "S608"], "alembic/versions/*" = ["E501", "S608"] }
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "SIM", "RUF"]
 ignore = ["S101"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Cookie", "app.auth.principal.require"]
 
 [tool.mypy]
 python_version = "3.12"
