@@ -173,3 +173,97 @@ _P1 decisions (identity, tenancy and onboarding). Recorded 2026-12-14; all are p
 **Decision:** Web and marketing send `default-src 'self'`, same-origin `script-src`/`connect-src`/`img-src`/`form-action`, `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'` and (production) `upgrade-insecure-requests`. `'unsafe-inline'` scripts remain for Next.js's inline bootstrap and the theme script (`'unsafe-eval'` and websocket connections only in development). The API sends `default-src 'none'; frame-ancestors 'none'` on JSON responses.
 **Why now:** invitation and reset tokens sit in the URL fragment; same-origin `connect-src`/`img-src` stop an injected script from sending them to another origin.
 **Before production:** replace `'unsafe-inline'` with per-request nonces (Next.js middleware) and add CSP violation reporting.
+
+## TD-033: Year-scoped academic structure; history is never rewritten
+**Status:** Accepted (M2)
+**Decision:**
+- **Permanent catalogue:** classes, subjects and rooms are permanent school-level rows.
+- **Year-scoped rows:** sections, class-subject links, teaching assignments, periods and timetable versions belong to an **academic year**. Next year's "6-A" is a new section, so last year's registers, timetables and reports still resolve to what was true then.
+- **No deletion of structure:** structural rows are deactivated or ended, never deleted. The runtime role has no `DELETE` on M2 tables except draft timetable slots.
+- **Student life story:** recorded in append-only `student_status_events`.
+- **Years:** cannot overlap (GiST exclusion constraint), and only one is active at a time. Closing a year ends its remaining enrollments.
+
+**Alternatives considered:**
+- Mutable sections with a separate history table. Every report would need to reconstruct the past.
+- Soft-delete flags everywhere. Easy to forget in queries.
+
+## TD-034: Enrollments are date ranges with an exclusive end
+**Status:** Accepted (M2)
+**Decision:**
+- **Placement:** a student is placed in a section by an `enrollments` row, with `enrolled_on` inclusive and `ended_on` **exclusive**.
+- **Roster:** the register for date *d* is every enrollment with `enrolled_on ≤ d < ended_on` (or no end).
+- **Section moves:** a move effective on *d* ends the old row on *d* and starts the new one on *d*, so the student is on exactly one register that day.
+- **Promotion and year close:** both end on `min(today, year end) + 1`, so the student stays on the register through the last day.
+- **Transfer or withdrawal:** effective on *d*, removes the student from registers from *d*.
+- **New admissions:** enrolled from `max(admission date, year start)`, capped at today.
+
+**Why exclusive:** the first E2E run found a student moved to another section that day listed on both registers, which double-counted the dashboard (7 instead of 6 students). An inclusive end can't represent a same-day move. Regression test: `test_section_change_and_roll_numbers_keep_history`.
+
+## TD-035: CSV import is preview → re-validated, all-or-nothing commit
+**Status:** Accepted (M2)
+**Decision:**
+- **Preview:** validates every row (types, references, duplicates in the file and in the school) and stores a batch for 24 h without writing students.
+- **Commit:** locks the batch, **re-validates against current data**, allocates automatic admission numbers in the same transaction, and inserts all valid rows in one transaction. Rows that became invalid are reported, not written.
+- **No retained copy:** the batch's stored rows are cleared on commit, so no second copy of personal data remains.
+- **Limits:** 2,000 rows and 2 MB per file.
+- **Formula injection:** handled on export (cells starting `= + - @` are prefixed with `'`). Input is stored as typed.
+
+Guide: `docs/guides/STUDENT_IMPORT_GUIDE.md`.
+
+## TD-036: Timetable conflicts are explained in the app and made impossible in the database
+**Status:** Accepted (M2)
+**Decision:**
+- **Uniqueness:** within a version, unique constraints on (weekday, period, section), (weekday, period, teacher) and (weekday, period, room) make double-booking impossible, even for concurrent requests.
+- **Explanations:** the API pre-checks the same rules and explains each clash in words (who, what, when). If a concurrent write wins, the API maps the constraint violation to the same explanation.
+- **Assignment mismatch:** a teacher not assigned that subject for the section produces a warning, not an error, because substitutions are legitimate.
+- **Immutability:** published and archived versions can't be changed (trigger `app.guard_timetable_slot`, applied to every role). Edits go into a draft copy, and publishing archives the previous version.
+
+**Tests:** `test_conflicts_are_explained_before_saving`, `test_concurrent_double_booking_is_impossible`, `test_published_versions_are_immutable_history`; E2E step 13.
+
+## TD-037: QR attendance tokens are rotating HMACs bound to school and session; never identity
+**Status:** Accepted (M2)
+**Decision:**
+- **Token:** `SOSQR1.<session>.<window>.<HMAC>`, with a window of `qr_token_seconds` (default 30 s). The current and previous windows are accepted.
+- **Key:** derived from the server secret plus a per-session random nonce. **Restart** issues a new nonce, which revokes every earlier token.
+- **What is signed:** the school id, so a token is useless in another tenant.
+- **Not identity:** attendance is recorded for the authenticated **student** whose enrollment covers the date.
+- **Duplicates:** prevented by `uq(session, student)` and `ON CONFLICT DO NOTHING`.
+- **Audit and abuse control:** denials are audited in their own transaction, and check-ins are rate-limited to 12 per user per minute.
+- **No token table:** tokens are derived from the nonce and are not stored. This replaces the `qr_attendance_tokens` table sketched in P0.
+
+**Residual risks** (proxy scanning with a borrowed phone; live relay within one window): accepted for M2. Device binding and proximity checks are future options, subject to privacy review. Details: `docs/security/ATTENDANCE_QR_SECURITY.md`.
+
+## TD-038: Attendance percentage excludes excused days
+**Status:** Accepted (M2)
+**Decision:**
+- **Formula:** `(present + late) / (present + late + absent)`. Excused days (approved leave) are excluded from the denominator. With nothing counted yet, the result is "no classes yet", not 0% or 100%.
+- **Flagging:** students below the school's `min_attendance_percent` are flagged in section summaries and in the class-summary and absence reports.
+
+**Alternative:** counting excused as absent. This penalises approved medical leave, which schools commonly do not.
+
+## TD-039: Student photos stored in PostgreSQL, metadata stripped
+**Status:** Accepted (M2), deviation from SECURITY_REQUIREMENTS §6 (S3 + signed URLs)
+**Decision:**
+- **Storage:** photos (JPEG/PNG/WebP, ≤ 512 KB, type sniffed from the bytes) are stored in `student_photos` under the same RLS as every tenant row.
+- **Delivery:** served through a permission-checked endpoint with `Cache-Control: private, no-store` and `nosniff`.
+- **Metadata stripping:** EXIF/XMP/text metadata (GPS position, device, time) is **stripped before storing**, by walking the container structure (`app/services/images.py`) without decoding pixels. Malformed files are rejected.
+
+**Why:** no object storage exists yet. At 512 KB per student, a 1,000-student school is under 0.5 GB. This keeps tenant isolation in one enforced place.
+
+**Before scale:** move to object storage with tenant-prefixed keys and short-lived signed URLs. Add a malware-scan step if other file types are accepted.
+
+## TD-040: M2 contract types generated from the API schemas
+**Status:** Accepted (M2)
+**Decision:**
+- **Generation:** `apps/api/scripts/gen_ops_types.py` generates `packages/types/src/operations.ts` from the Pydantic models in `app/schemas/ops.py`. Inputs use validation mode (optional fields stay optional); outputs have every field required.
+- **Staleness check:** `tests/test_m2_types_sync.py` fails if the committed file differs from a fresh generation.
+- **Formatting:** the file is excluded from Prettier.
+
+This partly closes the P1 gap "OpenAPI → generated TS client" for M2's surface. P1 types remain hand-written.
+
+## TD-041: Every date rule uses the school's own timezone; no school is special-cased
+**Status:** Accepted (M2)
+**Decision:**
+- **Local dates:** "today", working days, holidays, the late threshold, register dates and dashboard periods are all computed in `schools.timezone` (an IANA zone, validated).
+- **Configuration, not code:** every operational rule is a per-school setting edited in the UI. These include working days and hours, attendance mode, late minutes, minimum attendance, numbering formats, QR timings and the leave approver.
+- **No hard-coding:** nothing about any specific school, including the planned pilot, is hard-coded.

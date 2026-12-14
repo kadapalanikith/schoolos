@@ -41,3 +41,22 @@ test("workspace navigation is derived from granted permissions", () => {
     assert.ok(workspaceTabs(ROLE_PERMISSIONS[role]).length <= 5);
   }
 });
+
+test("M2 mobile tabs per role fit the budget and keep Account", () => {
+  const tabs = (role: keyof typeof ROLE_PERMISSIONS) => workspaceTabs(ROLE_PERMISSIONS[role]).map((t) => t.id);
+  assert.deepEqual(tabs("teacher"), ["home", "attendance", "timetable", "leave", "account"]);
+  assert.deepEqual(tabs("student"), ["home", "attendance", "timetable", "account"]);
+  assert.deepEqual(tabs("parent"), ["home", "attendance", "leave", "children", "account"]);
+  assert.deepEqual(tabs("school_admin"), ["home", "attendance", "people", "account"]);
+});
+
+test("M2 school management pages are admin-only; teachers get their own classes", () => {
+  const ids = (perms: readonly string[]) => workspaceNavigation(perms).flatMap((g) => g.items.map((i) => i.id));
+  const teacher = ids(ROLE_PERMISSIONS.teacher);
+  for (const adminOnly of ["students", "classes", "staff", "settings", "guardians"]) assert.ok(!teacher.includes(adminOnly), adminOnly);
+  assert.ok(teacher.includes("my-classes") && teacher.includes("reports"));
+  const parent = ids(ROLE_PERMISSIONS.parent);
+  assert.ok(!parent.includes("reports") && parent.includes("leave") && parent.includes("timetable"));
+  const student = ids(ROLE_PERMISSIONS.student);
+  assert.ok(!student.includes("leave") && student.includes("calendar"));
+});

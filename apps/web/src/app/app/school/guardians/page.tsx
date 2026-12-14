@@ -4,6 +4,7 @@ import { errorMessage } from "@schoolos/api-client";
 import type { GuardianLink, GuardianRelationship } from "@schoolos/types";
 import { Badge, Button, Callout, Card, CardContent, CardHeader, CardTitle, Field, Input, Segmented, inputClasses } from "@schoolos/ui";
 import { useState } from "react";
+import { Pager } from "@/components/workspace/audit-table";
 import { PageHeader } from "@/components/workspace/page-header";
 import { LoadError, LoadingRows, RequirePermission } from "@/components/workspace/states";
 import { api } from "@/lib/api";
@@ -89,7 +90,11 @@ function LinkRow({ link, onChanged }: { link: GuardianLink; onChanged: () => voi
 }
 
 function CreateLink({ onCreated }: { onCreated: () => void }) {
-  const students = useAsync(() => api.school.students({ page_size: 100 }), []);
+  const [studentQuery, setStudentQuery] = useState("");
+  const students = useAsync(
+    () => api.students.list({ q: studentQuery.trim() || undefined, status: "active", sort: "name", page_size: 100 }),
+    [studentQuery],
+  );
   const parents = useAsync(() => api.school.members({ role: "parent", status: "active", page_size: 100 }), []);
   const [studentId, setStudentId] = useState("");
   const [parentId, setParentId] = useState("");
@@ -119,6 +124,9 @@ function CreateLink({ onCreated }: { onCreated: () => void }) {
               .finally(() => setBusy(false));
           }}
         >
+          <Field label="Find student" hint="Search by name or admission number.">
+            <Input value={studentQuery} onChange={(e) => setStudentQuery(e.target.value)} />
+          </Field>
           <Field label="Student" required>
             <select className={inputClasses} value={studentId} onChange={(e) => setStudentId(e.target.value)}>
               <option value="">Select a student…</option>
@@ -161,10 +169,64 @@ function CreateLink({ onCreated }: { onCreated: () => void }) {
   );
 }
 
-export default function GuardiansPage() {
-  const [status, setStatus] = useState<"pending" | "verified" | "revoked" | "all">("pending");
+/** Every parent account in the school with the children they're linked to. */
+function Directory() {
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
   const { data, error, loading, reload } = useAsync(
-    () => api.school.guardianLinks({ status: status === "all" ? undefined : status }),
+    () => api.people.guardians({ q: q.trim() || undefined, page, page_size: 25 }),
+    [q, page],
+  );
+  return (
+    <div className="grid gap-3">
+      <Input
+        aria-label="Search parents"
+        placeholder="Search parent name"
+        value={q}
+        onChange={(e) => (setQ(e.target.value), setPage(1))}
+        className="max-w-xs"
+      />
+      {error ? <LoadError error={error} onRetry={reload} /> : null}
+      {loading && !data ? <LoadingRows /> : null}
+      {data && data.items.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+          No parent accounts yet. Add parents on the Accounts &amp; invites page.
+        </p>
+      ) : null}
+      <ul className="grid gap-2">
+        {data?.items.map((g) => (
+          <li key={g.membership_id} className="rounded-lg border border-border bg-surface p-4">
+            <p className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold">{g.full_name}</span>
+              <span className="text-sm text-muted-foreground">
+                {g.phone_masked ?? "no phone"} · {g.status}
+              </span>
+            </p>
+            {g.children.length === 0 ? (
+              <p className="mt-1 text-sm text-muted-foreground">Not linked to any student.</p>
+            ) : (
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {g.children.map((c) => (
+                  <li key={c.link_id}>
+                    <Badge tone={TONE[c.status]}>
+                      {c.student_name} ({c.relationship}) · {c.status}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+      {data ? <Pager page={data.page} pageSize={data.page_size} total={data.total} onPage={setPage} /> : null}
+    </div>
+  );
+}
+
+export default function GuardiansPage() {
+  const [status, setStatus] = useState<"pending" | "verified" | "revoked" | "all" | "directory">("pending");
+  const { data, error, loading, reload } = useAsync(
+    () => (status === "directory" ? Promise.resolve([]) : api.school.guardianLinks({ status: status === "all" ? undefined : status })),
     [status],
   );
   return (
@@ -185,11 +247,13 @@ export default function GuardiansPage() {
               { value: "verified", label: "Verified" },
               { value: "revoked", label: "Revoked" },
               { value: "all", label: "All" },
+              { value: "directory", label: "Directory" },
             ]}
           />
+          {status === "directory" ? <Directory /> : null}
           {error ? <LoadError error={error} onRetry={reload} /> : null}
           {loading && !data ? <LoadingRows /> : null}
-          {data && data.length === 0 ? (
+          {data && data.length === 0 && status !== "directory" ? (
             <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Nothing here.</p>
           ) : null}
           {data ? (

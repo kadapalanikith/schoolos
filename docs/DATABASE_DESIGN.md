@@ -7,7 +7,9 @@
 - **P1** (`20261214_0002_identity_onboarding.py`): `users`, `platform_role_assignments`, `sessions`, `account_tokens`, `school_applications`, `memberships`, `invitations`, `students` (minimal), `guardian_links`, `platform_audit_events`; school lifecycle and profile columns; audit hardening; scope functions; append-only triggers. Upgrade → downgrade → upgrade verified.
 - **P1 security review** (`20261214_0003_tenant_identity_boundary.py`): `user_credentials` split out of `users`; tenant may no longer update people; `memberships.accepted_at` + `memberships_guard` trigger; composite FKs tying invitations to their membership's person/role and guardian links to parent memberships; `app.user_has_platform_role()`. Upgrade/downgrade verified with data, and on an empty database (base → head → base → head). See TD-028.
 
-Everything marked *(P2)* / *(P3)* below is still design.
+- **M2 / P2** (`20261214_0004_school_operations.py`): 22 tenant tables for configuration, academic structure, enrollments, timetable, attendance, leave and import; `students` extended; trigger `app.guard_timetable_slot`. Upgrade/downgrade round trip verified with data. See §4.4–4.5.
+
+Everything marked *(P3)* below is still design.
 
 ## 1. Conventions
 
@@ -37,20 +39,23 @@ Everything marked *(P2)* / *(P3)* below is still design.
 ## 3. Entity overview
 
 ```
-schools ─┬─ academic_years ─┬─ terms
-         │                  └─ section_enrolments ── students ── guardian_links ── memberships(parent)
+schools ─┬─ school_settings (1:1)
+         ├─ academic_years ─┬─ terms, calendar_events, periods
+         │                  ├─ timetable_versions ── timetable_slots ── sections, subjects, rooms, memberships(teacher)
+         │                  └─ class_subjects ── classes, subjects
          ├─ classes ── sections ─┬─ teaching_assignments ── memberships(teacher), subjects
-         │                       ├─ timetable_slots
-         │                       ├─ attendance_sessions ── attendance_records ── students
-         │                       └─ qr_attendance_tokens
-         ├─ subjects
+         │                       ├─ enrollments ── students ─┬─ student_status_events (append-only)
+         │                       │                           ├─ student_photos
+         │                       │                           └─ guardian_links ── memberships(parent)
+         │                       └─ attendance_sessions ── attendance_records ── attendance_corrections (append-only)
+         ├─ rooms, subjects, staff_profiles ── memberships(staff)
+         ├─ leave_requests (student xor staff membership)
+         ├─ import_batches
          ├─ memberships ── users (global)
-         ├─ exams ── exam_subjects ── marks ── students
-         ├─ fee_structures ── fee_items ── student_fee_dues ── payments / receipts
-         ├─ notices ── notice_audiences, notice_receipts
-         ├─ consents (guardian × purpose)
-         └─ audit_events
+         ├─ (P3) exams ── marks · fee_structures ── dues ── receipts · notices · consents
+         └─ audit_events (append-only)
 ```
+QR tokens are not stored: they are derived from `attendance_sessions.qr_nonce` (TD-037).
 
 ## 4. Tables
 
@@ -99,28 +104,53 @@ Status lifecycle: **`approved`** (created atomically by the approval, setup pend
 
 **Shared users (resolved in 0003, TD-028):** `users` is global, so a school must not be able to change a person who also belongs elsewhere. Migration 0002 allowed it; 0003 removes every tenant write path to `users` except creating a new invitee, moves secrets to `user_credentials`, and guards memberships with a trigger. Proven by `tests/test_identity_boundary.py` under the non-owner role. Remaining by design: a school picks the display name of a brand-new invitee it creates.
 
-### 4.4 Academic structure *(P2)*
+### 4.4–4.5 M2 school operations (migration 0004) {#m2-school-operations-migration-0004}
 
-| Table | Key columns | Constraints |
-|---|---|---|
-| `academic_years` | school_id, name, starts_on, ends_on, is_current | partial unique: one `is_current` per school |
-| `terms` | school_id, academic_year_id, name, starts_on, ends_on | |
-| `classes` | school_id, name, display_order | uq(school_id, name) |
-| `sections` | school_id, class_id, academic_year_id, name, class_teacher_membership_id | uq(school_id, academic_year_id, class_id, name) |
-| `subjects` | school_id, name, code | uq(school_id, code) |
-| `teaching_assignments` | school_id, academic_year_id, section_id, subject_id, teacher_membership_id | |
-| `section_enrolments` | school_id, academic_year_id, section_id, student_id, roll_number, status | uq(school_id, academic_year_id, student_id) |
-| `timetable_slots` | school_id, section_id, weekday, period_number, starts_at, ends_at, subject_id, teacher_membership_id | |
+Migration `20261214_0004_school_operations` adds **22 tenant tables**. Every one:
+- has `school_id NOT NULL` and **`FORCE ROW LEVEL SECURITY`**, with the policy `tenant_isolation`
+  (`school_id = app.current_school_id()` for `USING` and `WITH CHECK`);
+- has `UNIQUE (school_id, id)`, so other tables reference it through **composite foreign keys**
+  that include `school_id`: a row can never point at another school's row;
+- is granted to `schoolos_app` with the least privilege needed (below).
 
-### 4.5 Attendance *(P2)*
+These guarantees are proven under the runtime role in `tests/test_m2_rls.py`.
 
-| Table | Key columns | Constraints and notes |
-|---|---|---|
-| `attendance_sessions` | school_id, section_id, date, period_number (nullable for daily mode), method (`manual|qr`), taken_by, submitted_at, locked_at | uq(school_id, section_id, date, period_number) |
-| `attendance_records` | school_id, session_id, student_id, status (`present|absent|late|leave`), marked_by, marked_at, source (`teacher|qr|correction`), client_idempotency_key | uq(school_id, session_id, student_id): **duplicate prevention** |
-| `qr_attendance_tokens` | school_id, session_id, nonce_hash, issued_by, issued_at, expires_at | Short TTL; nonce single-use per student via records uniqueness |
+| Area | Table | Key columns | Integrity rules |
+|---|---|---|---|
+| Config | `school_settings` | one row per school: working_days, day_starts_at/ends_at, attendance_mode (`daily`/`period`), late_after_minutes, min_attendance_percent, admission/employee numbering, qr_token_seconds, qr_session_minutes, class_teacher_approves_leave | CHECKs on every range; numbering counters advanced with `UPDATE … RETURNING` (concurrency-safe) |
+| | `academic_years` | name, starts_on, ends_on, status (`planned`/`active`/`closed`) | **GiST exclusion: years cannot overlap**; partial unique: one `active` per school |
+| | `terms` | academic_year_id, name, dates | GiST exclusion: no overlap within a year |
+| | `calendar_events` | academic_year_id, title, kind (`holiday`/`vacation`/`exam`/`event`), starts_on, ends_on, status | holidays and vacations close the school; cancel keeps the row |
+| Structure | `classes`, `subjects`, `rooms` | name/code, display_order, capacity (rooms), status | unique name/code per school; deactivate, never delete |
+| | `sections` | class_id, academic_year_id, name, class_teacher_membership_id, room_id, capacity | unique (year, class, name); class teacher FK is **role-bound** `(school_id, membership_id, 'teacher')` |
+| | `class_subjects` | academic_year_id, class_id, subject_id, periods_per_week, status | unique per (year, class, subject) |
+| | `teaching_assignments` | section_id, subject_id, teacher_membership_id, status, starts_on, ended_on | partial unique: one **active** teacher per (section, subject); role-bound FK; `(status='ended') = (ended_on IS NOT NULL)` |
+| | `staff_profiles` | membership_id (+ role, role-bound FK), employee_id, designation, department, work_phone, joined_on, left_on, employment_status, qualifications, notes | unique `lower(employee_id)` per school |
+| Students | `students` (P1 table, extended) | + date_of_birth, gender, admission_date, address, blood_group, previous_school, notes, status (`active`/`transferred`/`withdrawn`/`graduated`/`inactive`) | column widened to `varchar(12)`; existing rows untouched |
+| | `student_photos` | student_id, content_type, data (≤ 512 KB, EXIF stripped), sha256 | one per student |
+| | `enrollments` | student_id, academic_year_id, section_id, roll_number, enrolled_on, ended_on, status, end_reason | partial unique: one **active** enrollment per (student, year); unique active roll number per section; `ended_on` is **exclusive** (TD-034) |
+| | `student_status_events` | student_id, event, effective_on, from/to status, reason, metadata | **append-only** |
+| | `import_batches` | kind, status (`previewed`/`committed`/`discarded`), rows (JSONB, cleared on commit), errors, counts, expires_at | |
+| Timetable | `periods` | academic_year_id, sequence, name, starts_at, ends_at, kind (`lesson`/`break`/`assembly`) | unique sequence per year; `ends_at > starts_at`; only lessons hold slots |
+| | `timetable_versions` | academic_year_id, name, status (`draft`/`published`/`archived`), published_at/by | partial unique: one `published` per year |
+| | `timetable_slots` | version_id, weekday, period_id, section_id, subject_id, teacher_membership_id, room_id | **unique (version, weekday, period, section / teacher / room)**: double-booking is impossible even under concurrency; trigger `app.guard_timetable_slot` makes published and archived versions immutable for every role |
+| Attendance | `attendance_sessions` | section_id, session_date, period_id, mode (`manual`/`qr`), status (`open`/`closed`), qr_nonce, qr_expires_at, opened/closed by | partial unique: one daily register per (section, date) and one per (section, date, period) |
+| | `attendance_records` | session_id, student_id, status (`present`/`absent`/`late`/`excused`), source (`manual`/`qr`/`teacher_assisted`/`leave`/`auto_absent`/`correction`), note, revision, marked_by/at | **unique (session, student)**: duplicate prevention |
+| | `attendance_corrections` | record_id, from_status, to_status, reason, corrected_by | **append-only**; `from_status <> to_status` |
+| Leave | `leave_requests` | subject_kind (`student`/`staff`), student_id **xor** staff_membership_id, category, starts_on, ends_on, reason, status, requested/decided by, decision_note | CHECKs: exactly one subject, range ≤ 181 days, decided rows carry a decider, reason ≥ 3 characters |
 
-Corrections after `locked_at` require `attendance.mark` plus a reason and write an `audit_events` row. Partitioning `attendance_records` by month is planned when volume requires it.
+**Grants to `schoolos_app`:**
+- `SELECT, INSERT, UPDATE` on mutable tables.
+- **`SELECT, INSERT` only** on `student_status_events` and `attendance_corrections`, so history can't be rewritten.
+- `DELETE` only on `timetable_slots`, and only in drafts (enforced by the trigger).
+
+There is **no `DELETE`** on any other M2 table: records are deactivated, ended or cancelled.
+
+**Data preservation:** the migration only adds tables and columns, and widens a column. P1 rows
+(schools, students, memberships, guardian links) are untouched. Downgrade drops the M2 tables
+and restores the column width. The round trip was verified with data (TESTING_REPORT §M2).
+
+Partitioning `attendance_records` by month remains planned until volume requires it.
 
 ### 4.6 Exams, fees, notices *(P3)*: outline
 

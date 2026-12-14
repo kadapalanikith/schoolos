@@ -1,3 +1,4 @@
+import type * as Ops from "@schoolos/types";
 import type {
   ApiErrorBody,
   ApplicationCreate,
@@ -33,7 +34,6 @@ import type {
   SessionSummary,
   SetupRequest,
   StatusMessage,
-  Student,
   ApplicationSummary,
 } from "@schoolos/types";
 
@@ -162,8 +162,14 @@ export function createApiClient(options: ClientOptions) {
   }
 
   const post = <T>(path: string, body: unknown = {}) => request<T>(path, { method: "POST", body });
+  const put = <T>(path: string, body: unknown) => request<T>(path, { method: "PUT", body });
+  const patch = <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body });
+  const id = encodeURIComponent;
+  /** Absolute URL for a GET the browser fetches itself (CSV downloads, images): web only,
+   * where the session cookie authenticates it. */
+  const url = (path: string, query?: Query) => `${baseUrl}${path}${qs(query)}`;
   const del = <T>(path: string) => request<T>(path, { method: "DELETE" });
-  const get = <T>(path: string, query?: Record<string, string | number | null | undefined>) => request<T>(path + qs(query));
+  const get = <T>(path: string, query?: Query) => request<T>(path + qs(query));
 
   return {
     request,
@@ -238,9 +244,6 @@ export function createApiClient(options: ClientOptions) {
       revokeMember: (id: string) => post<Member>(`/api/v1/school/members/${encodeURIComponent(id)}/revoke`),
       resendInvitation: (id: string) => post<InviteResult>(`/api/v1/school/members/${encodeURIComponent(id)}/invitation`),
       startRecovery: (id: string) => post<RecoveryResult>(`/api/v1/school/members/${encodeURIComponent(id)}/recovery`),
-      students: (q: { q?: string; page?: number; page_size?: number } = {}) => get<Page<Student>>("/api/v1/school/students", q),
-      createStudent: (admission_number: string, full_name: string) =>
-        post<Student>("/api/v1/school/students", { admission_number, full_name }),
       inviteStudent: (id: string) => post<InviteResult>(`/api/v1/school/students/${encodeURIComponent(id)}/login`),
       guardianLinks: (q: { student_id?: string; parent_membership_id?: string; status?: "pending" | "verified" | "revoked" } = {}) =>
         get<GuardianLink[]>("/api/v1/school/guardian-links", q),
@@ -255,11 +258,177 @@ export function createApiClient(options: ClientOptions) {
     me: {
       children: () => get<Child[]>("/api/v1/me/children"),
       child: (id: string) => get<Child>(`/api/v1/me/children/${encodeURIComponent(id)}`),
+      teaching: () => get<Ops.MyTeaching>("/api/v1/me/teaching"),
+      timetable: (student_id?: string) => get<Ops.TimetableView>("/api/v1/me/timetable", { student_id }),
+      attendance: (q: { from?: string; to?: string } = {}) => get<Ops.StudentAttendance>("/api/v1/me/attendance", q),
+    },
+
+    /** M2: school configuration, academic years, terms and calendar. */
+    config: {
+      updateProfile: (body: Ops.ProfileUpdate) => patch<SchoolProfile>("/api/v1/school/profile", body),
+      settings: () => get<Ops.SettingsOut>("/api/v1/school/settings"),
+      updateSettings: (body: Ops.SettingsUpdate) => patch<Ops.SettingsOut>("/api/v1/school/settings", body),
+      context: () => get<Ops.SchoolContext>("/api/v1/school/context"),
+      years: () => get<Ops.YearOut[]>("/api/v1/school/academic-years"),
+      createYear: (body: Ops.YearCreate) => post<Ops.YearOut>("/api/v1/school/academic-years", body),
+      updateYear: (yearId: string, body: Ops.YearUpdate) => patch<Ops.YearOut>(`/api/v1/school/academic-years/${id(yearId)}`, body),
+      activateYear: (yearId: string) => post<Ops.YearOut>(`/api/v1/school/academic-years/${id(yearId)}/activate`),
+      closeYear: (yearId: string) => post<Ops.YearOut>(`/api/v1/school/academic-years/${id(yearId)}/close`),
+      createTerm: (yearId: string, body: Ops.TermCreate) => post<Ops.TermOut>(`/api/v1/school/academic-years/${id(yearId)}/terms`, body),
+      updateTerm: (termId: string, body: Ops.TermUpdate) => patch<Ops.TermOut>(`/api/v1/school/terms/${id(termId)}`, body),
+      calendar: (q: { from?: string; to?: string; academic_year_id?: string; include_cancelled?: boolean } = {}) =>
+        get<Ops.CalendarEventOut[]>("/api/v1/school/calendar", q),
+      createEvent: (body: Ops.CalendarEventCreate) => post<Ops.CalendarEventOut>("/api/v1/school/calendar", body),
+      updateEvent: (eventId: string, body: Ops.CalendarEventUpdate) =>
+        patch<Ops.CalendarEventOut>(`/api/v1/school/calendar/${id(eventId)}`, body),
+      cancelEvent: (eventId: string) => post<Ops.CalendarEventOut>(`/api/v1/school/calendar/${id(eventId)}/cancel`),
+    },
+
+    /** M2: classes, sections, subjects, rooms and teaching assignments. */
+    academics: {
+      structure: (academic_year_id?: string) => get<Ops.StructureOut>("/api/v1/school/structure", { academic_year_id }),
+      classes: () => get<Ops.ClassOut[]>("/api/v1/school/classes"),
+      createClass: (body: Ops.ClassCreate) => post<Ops.ClassOut>("/api/v1/school/classes", body),
+      updateClass: (classId: string, body: Ops.ClassUpdate) => patch<Ops.ClassOut>(`/api/v1/school/classes/${id(classId)}`, body),
+      subjects: () => get<Ops.SubjectOut[]>("/api/v1/school/subjects"),
+      createSubject: (body: Ops.SubjectCreate) => post<Ops.SubjectOut>("/api/v1/school/subjects", body),
+      updateSubject: (subjectId: string, body: Ops.SubjectUpdate) =>
+        patch<Ops.SubjectOut>(`/api/v1/school/subjects/${id(subjectId)}`, body),
+      rooms: () => get<Ops.RoomOut[]>("/api/v1/school/rooms"),
+      createRoom: (body: Ops.RoomCreate) => post<Ops.RoomOut>("/api/v1/school/rooms", body),
+      updateRoom: (roomId: string, body: Ops.RoomUpdate) => patch<Ops.RoomOut>(`/api/v1/school/rooms/${id(roomId)}`, body),
+      sections: (academic_year_id?: string) => get<Ops.SectionOut[]>("/api/v1/school/sections", { academic_year_id }),
+      createSection: (body: Ops.SectionCreate) => post<Ops.SectionOut>("/api/v1/school/sections", body),
+      updateSection: (sectionId: string, body: Ops.SectionUpdate) =>
+        patch<Ops.SectionOut>(`/api/v1/school/sections/${id(sectionId)}`, body),
+      classSubjects: (q: { academic_year_id?: string; class_id?: string } = {}) =>
+        get<Ops.ClassSubjectOut[]>("/api/v1/school/class-subjects", q),
+      setClassSubject: (body: Ops.ClassSubjectSet) => put<Ops.ClassSubjectOut>("/api/v1/school/class-subjects", body),
+      assignments: (q: { academic_year_id?: string; section_id?: string; teacher_membership_id?: string; include_ended?: boolean } = {}) =>
+        get<Ops.AssignmentOut[]>("/api/v1/school/teaching-assignments", q),
+      assign: (body: Ops.AssignmentCreate) => post<Ops.AssignmentOut>("/api/v1/school/teaching-assignments", body),
+      endAssignment: (assignmentId: string) => post<Ops.AssignmentOut>(`/api/v1/school/teaching-assignments/${id(assignmentId)}/end`),
+    },
+
+    /** M2: student records, enrollment, lifecycle, photos and CSV import. */
+    students: {
+      list: (
+        q: {
+          q?: string;
+          status?: Ops.StudentStatus;
+          section_id?: string;
+          class_id?: string;
+          academic_year_id?: string;
+          unenrolled?: boolean;
+          sort?: "name" | "admission_number" | "roll_number" | "created_at" | "class";
+          order?: "asc" | "desc";
+          page?: number;
+          page_size?: number;
+        } = {},
+      ) => get<Page<Ops.StudentRow>>("/api/v1/school/students", q),
+      ofSection: (sectionId: string) => get<Ops.StudentRow[]>(`/api/v1/school/sections/${id(sectionId)}/students`),
+      create: (body: Ops.StudentCreateFull) => post<Ops.StudentRow>("/api/v1/school/students", body),
+      get: (studentId: string) => get<Ops.StudentDetail>(`/api/v1/school/students/${id(studentId)}`),
+      update: (studentId: string, body: Ops.StudentUpdate) => patch<Ops.StudentDetail>(`/api/v1/school/students/${id(studentId)}`, body),
+      enroll: (studentId: string, body: Ops.EnrollRequest) =>
+        post<Ops.StudentDetail>(`/api/v1/school/students/${id(studentId)}/enrollment`, body),
+      lifecycle: (studentId: string, body: Ops.LifecycleRequest) =>
+        post<Ops.StudentDetail>(`/api/v1/school/students/${id(studentId)}/lifecycle`, body),
+      uploadPhoto: (studentId: string, content_base64: string) =>
+        put<Ops.StudentDetail>(`/api/v1/school/students/${id(studentId)}/photo`, { content_base64 }),
+      photoUrl: (studentId: string, version?: string) => url(`/api/v1/school/students/${id(studentId)}/photo`, { v: version }),
+      promote: (body: Ops.PromoteRequest) => post<Ops.PromoteResult>("/api/v1/school/students/promote", body),
+      importTemplateUrl: () => url("/api/v1/school/students/import/template"),
+      importPreview: (csv_text: string, file_name?: string) =>
+        post<Ops.ImportPreview>("/api/v1/school/students/import/preview", { csv_text, file_name: file_name ?? null }),
+      importBatch: (batchId: string) => get<Ops.ImportPreview>(`/api/v1/school/students/import/${id(batchId)}`),
+      importCommit: (batchId: string) => post<Ops.ImportPreview>(`/api/v1/school/students/import/${id(batchId)}/commit`),
+      importDiscard: (batchId: string) => post<Ops.ImportPreview>(`/api/v1/school/students/import/${id(batchId)}/discard`),
+    },
+
+    /** M2: staff directory and guardian directory. */
+    people: {
+      staff: (q: { q?: string; role?: string; access_status?: string; page?: number; page_size?: number } = {}) =>
+        get<Page<Ops.StaffRow>>("/api/v1/school/staff", q),
+      staffMember: (membershipId: string) => get<Ops.StaffDetail>(`/api/v1/school/staff/${id(membershipId)}`),
+      updateStaffProfile: (membershipId: string, body: Ops.StaffProfileUpdate) =>
+        patch<Ops.StaffDetail>(`/api/v1/school/staff/${id(membershipId)}/profile`, body),
+      assignEmployeeId: (membershipId: string) => post<Ops.StaffDetail>(`/api/v1/school/staff/${id(membershipId)}/employee-id`),
+      guardians: (q: { q?: string; link_status?: "pending" | "verified" | "revoked"; page?: number; page_size?: number } = {}) =>
+        get<Page<Ops.GuardianDirectoryEntry>>("/api/v1/school/guardians", q),
+    },
+
+    /** M2: bell schedule, timetable versions, slots with conflict checks, and views. */
+    timetable: {
+      periods: (academic_year_id?: string) => get<Ops.PeriodOut[]>("/api/v1/school/timetable/periods", { academic_year_id }),
+      createPeriod: (body: Ops.PeriodCreate) => post<Ops.PeriodOut>("/api/v1/school/timetable/periods", body),
+      updatePeriod: (periodId: string, body: Ops.PeriodUpdate) =>
+        patch<Ops.PeriodOut>(`/api/v1/school/timetable/periods/${id(periodId)}`, body),
+      versions: (academic_year_id?: string) => get<Ops.VersionOut[]>("/api/v1/school/timetable/versions", { academic_year_id }),
+      createVersion: (body: Ops.VersionCreate) => post<Ops.VersionOut>("/api/v1/school/timetable/versions", body),
+      publish: (versionId: string, body: Ops.PublishRequest = {}) =>
+        post<Ops.VersionOut>(`/api/v1/school/timetable/versions/${id(versionId)}/publish`, body),
+      check: (versionId: string, body: Ops.SlotCreate) =>
+        post<Ops.ConflictCheck>(`/api/v1/school/timetable/versions/${id(versionId)}/check`, body),
+      slots: (versionId: string, q: { section_id?: string; teacher_membership_id?: string; room_id?: string } = {}) =>
+        get<Ops.SlotOut[]>(`/api/v1/school/timetable/versions/${id(versionId)}/slots`, q),
+      createSlot: (versionId: string, body: Ops.SlotCreate) =>
+        post<Ops.SlotOut>(`/api/v1/school/timetable/versions/${id(versionId)}/slots`, body),
+      updateSlot: (slotId: string, body: Ops.SlotCreate) => put<Ops.SlotOut>(`/api/v1/school/timetable/slots/${id(slotId)}`, body),
+      deleteSlot: (slotId: string) => del<null>(`/api/v1/school/timetable/slots/${id(slotId)}`),
+      view: (q: { version_id?: string; section_id?: string; teacher_membership_id?: string; room_id?: string }) =>
+        get<Ops.TimetableView>("/api/v1/school/timetable/view", q),
+    },
+
+    /** M2: registers, marking, corrections, QR check-in and summaries. */
+    attendance: {
+      open: (body: Ops.SessionOpen) => post<Ops.SessionDetail>("/api/v1/attendance/sessions", body),
+      sessions: (q: { date?: string; section_id?: string } = {}) => get<Ops.SessionOut[]>("/api/v1/attendance/sessions", q),
+      session: (sessionId: string) => get<Ops.SessionDetail>(`/api/v1/attendance/sessions/${id(sessionId)}`),
+      mark: (sessionId: string, body: Ops.RecordsUpdate) =>
+        put<Ops.SessionDetail>(`/api/v1/attendance/sessions/${id(sessionId)}/records`, body),
+      close: (sessionId: string, body: Ops.CloseRequest = {}) =>
+        post<Ops.SessionDetail>(`/api/v1/attendance/sessions/${id(sessionId)}/close`, body),
+      correct: (recordId: string, body: Ops.CorrectionRequest) =>
+        post<Ops.SessionDetail>(`/api/v1/attendance/records/${id(recordId)}/correct`, body),
+      qrToken: (sessionId: string) => get<Ops.QrToken>(`/api/v1/attendance/sessions/${id(sessionId)}/qr`),
+      restartQr: (sessionId: string) => post<Ops.SessionDetail>(`/api/v1/attendance/sessions/${id(sessionId)}/qr/restart`),
+      checkIn: (token: string) => post<Ops.QrCheckInResult>("/api/v1/attendance/qr/check-in", { token }),
+      overview: (date?: string) => get<Ops.AttendanceOverview>("/api/v1/attendance/overview", { date }),
+      sectionSummary: (sectionId: string, q: { from?: string; to?: string } = {}) =>
+        get<Ops.SectionSummary>(`/api/v1/attendance/sections/${id(sectionId)}/summary`, q),
+      student: (studentId: string, q: { from?: string; to?: string } = {}) =>
+        get<Ops.StudentAttendance>(`/api/v1/attendance/students/${id(studentId)}`, q),
+    },
+
+    /** M2: leave requests and decisions. */
+    leave: {
+      list: (
+        q: { status?: Ops.LeaveStatus; kind?: "student" | "staff"; student_id?: string; from?: string; to?: string; mine?: boolean } = {},
+      ) => get<Ops.LeaveOut[]>("/api/v1/leave", q),
+      create: (body: Ops.LeaveCreate) => post<Ops.LeaveOut>("/api/v1/leave", body),
+      decide: (leaveId: string, body: Ops.LeaveDecision) => post<Ops.LeaveOut>(`/api/v1/leave/${id(leaveId)}/decide`, body),
+      cancel: (leaveId: string) => post<Ops.LeaveOut>(`/api/v1/leave/${id(leaveId)}/cancel`),
+    },
+
+    dashboard: {
+      admin: () => get<Ops.AdminDashboard>("/api/v1/dashboard/admin"),
+      teacher: () => get<Ops.TeacherDashboard>("/api/v1/dashboard/teacher"),
+      student: () => get<Ops.StudentDashboard>("/api/v1/dashboard/student"),
+      parent: () => get<Ops.ParentDashboard>("/api/v1/dashboard/parent"),
+    },
+
+    /** M2: printable reports (JSON) and their CSV downloads (`csvUrl`, web only). */
+    reports: {
+      get: (kind: ReportKind, q: Query = {}) => get<Ops.Report>(`/api/v1/reports/${kind}`, q),
+      csvUrl: (kind: ReportKind, q: Query = {}) => url(`/api/v1/reports/${kind}`, { ...q, format: "csv" }),
     },
   };
 }
 
-function qs(query?: Record<string, string | number | null | undefined>): string {
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+function qs(query?: Query): string {
   if (!query) return "";
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== "") params.set(k, String(v));
@@ -283,5 +452,17 @@ export function fieldErrors(error: unknown): Record<string, string> {
   }
   return out;
 }
+
+export type ReportKind =
+  | "students"
+  | "class-list"
+  | "teacher-assignments"
+  | "attendance/daily"
+  | "attendance/monthly"
+  | "attendance/student"
+  | "attendance/class-summary"
+  | "attendance/absence"
+  | "leave"
+  | "timetable";
 
 export type ApiClient = ReturnType<typeof createApiClient>;

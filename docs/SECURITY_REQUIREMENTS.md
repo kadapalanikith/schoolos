@@ -85,9 +85,13 @@ Every protected endpoint declares its permissions with `require(...)` (central r
 
 ## 6. Secure file handling (P2–P3)
 
+> **M2 status:** student photos are stored in PostgreSQL (RLS), type-sniffed, ≤ 512 KB, with EXIF/XMP metadata stripped before storage and served `private, no-store` (TD-039). The S3 design below applies when object storage is introduced.
+
 Uploads go directly to S3 via short-lived pre-signed URLs, with server-side validation of content type, size limits and magic bytes. Objects are private with tenant-prefixed keys. Downloads use short-lived signed URLs after a permission check. Malware scanning runs before files are available. Image metadata (EXIF/GPS) is stripped. Student photos are **optional**.
 
 ## 7. QR attendance (P2)
+
+> **Built in M2** as designed below, with these refinements: the token rotates every `qr_token_seconds` (default 30 s) and is derived from a per-session nonce (not stored); denials are audited; check-ins are rate-limited. Full design and residual risks: [security/ATTENDANCE_QR_SECURITY.md](./security/ATTENDANCE_QR_SECURITY.md), TD-037.
 
 1. A teacher or admin starts a QR session for a specific attendance session. The server issues a token: `HMAC-SHA256(server_secret, school_id | session_id | nonce | expires_at)`, valid for **≤ 30 seconds**, rotating continuously on the displayed screen.
 2. A student scans in the authenticated app. The request carries the token plus the student's session. The server verifies the signature, expiry, school, session state, that the student is enrolled in that section, and that the session is open.

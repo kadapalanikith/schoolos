@@ -19,7 +19,8 @@
     "test": "pnpm -r run test",
     "brand:generate": "pnpm --filter @schoolos/brand-tools generate",
     "validate": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
-    "e2e": "node tests/e2e/p1-flow.mjs"
+    "e2e": "node tests/e2e/p1-flow.mjs && node tests/e2e/m2-flow.mjs",
+    "e2e:m2": "node tests/e2e/m2-flow.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

@@ -5,9 +5,9 @@ Five phases. Each is a coherent, independently verifiable milestone with its own
 | Phase | Theme | Status |
 |---|---|---|
 | **P0** | Product foundation, research, branding, UX system, repository, marketing website foundation | **Complete, approved 2026-12-14** |
-| **P1** | Authentication, multi-tenancy, school onboarding, authorization, user management | **Implemented, awaiting review** (see PHASE_P1_COMPLETION_REPORT.md) |
-| **P2** | Students, teachers, parents, attendance (manual + QR), academic years, classes, subjects, timetable | Planned |
-| **P3** | Examinations, marks, report cards, fees, portals, notifications | Planned |
+| **P1** | Authentication, multi-tenancy, school onboarding, authorization, user management | **Complete, merged to `main` (PR #1, `8baee5f`)** |
+| **P2 / M2** | Students, teachers, parents, attendance (manual + QR), academic years, classes, subjects, timetable, leave, dashboards, reports | **Implemented, awaiting review** (see PHASE_M2_COMPLETION_REPORT.md) |
+| **P3 / M3** | Examinations, marks, report cards, fees, portals, notifications (+ M2 carry-overs below) | Planned, not started |
 | **P4** | Analytics, reports, security hardening, E2E testing, deployment, production readiness | Planned |
 
 ## P1: Accounts and schools
@@ -21,7 +21,10 @@ Five phases. Each is a coherent, independently verifiable milestone with its own
 - Web: sign-in, workspace routing `/[school]/[role]`, CSP. Mobile: sign-in, secure session, membership switcher.
 - OpenAPI → generated TS client in `@schoolos/api-client`. CI with Dependabot and audit scanning.
 
-## P2: The school day
+## P2 / M2: The school day — implemented
+
+> Built as planned except: **absence notifications and the background worker** (no worker yet), the **mobile offline queue**, and **consent capture** move to M3. The default-present register became an explicit "mark unmarked present" bulk action plus auto-absent on close; the edit window is 7 days for teachers (admins any time). See PHASE_M2_COMPLETION_REPORT.md §10.
+
 
 - Academic years, terms, classes, sections, subjects, assignments, timetable.
 - Students, staff profiles, guardians and guardian links, consent capture, spreadsheet import.
@@ -29,7 +32,9 @@ Five phases. Each is a coherent, independently verifiable milestone with its own
 - QR attendance per SECURITY_REQUIREMENTS §7. Mobile offline queue with idempotency keys.
 - Today screens for teacher, school admin, parent and student. Background worker (library ADR).
 
-## P3: Results, fees, communication
+## P3 / M3: Results, fees, communication
+
+- **Carried over from M2:** background worker (TD-013), absence notifications to parents, auto-close of registers, mobile offline queue for registers, guardian consent capture, first physical-device test pass for the mobile app (QR scanning).
 
 - Exams, grading schemes, marks grid, publish workflow, PDF report cards.
 - Fee structures, dues, concessions, receipts; payment gateway evaluation.

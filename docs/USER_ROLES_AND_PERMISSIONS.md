@@ -53,6 +53,18 @@ Legend: ✅ allowed · 🔸 scoped (see notes) · — not allowed
 | `attendance.read.assigned_classes` | — | — | 🔸 | — | — |
 | `attendance.read.self` | — | — | — | 🔸 self | — |
 | `attendance.read.linked_children` | — | — | — | — | 🔸 verified links |
+| `attendance.qr.check_in` | — | — | — | 🔸 own enrollment only | — |
+| `students.read.assigned_classes` | — | — | 🔸 assigned sections | — | — |
+| `students.read.linked_children` | — | — | — | — | 🔸 verified links |
+| `school.timetable.manage` | — | ✅ | — | — | — |
+| `timetable.read.own` | — | — | 🔸 own lessons | 🔸 own section | — |
+| `timetable.read.linked_children` | — | — | — | — | 🔸 verified links |
+| `calendar.read` | — | ✅ | ✅ | ✅ | ✅ |
+| `leave.request.self` | — | — | ✅ | — | — |
+| `leave.request.linked_children` | — | — | — | — | 🔸 verified links |
+| `leave.approve` | — | ✅ (never own) | — | — | — |
+| `leave.approve.assigned_classes` | — | — | 🔸 class teacher, if the school allows | — | — |
+| `school.reports.read` | — | ✅ | 🔸 class list + monthly register of own sections (scoped endpoints) | — | — |
 | `exams.manage` | — | ✅ | — | — | — |
 | `marks.enter` | — | — | 🔸 assigned subject × section | — | — |
 | `marks.publish` | — | ✅ | — | — | — |
@@ -66,6 +78,33 @@ Legend: ✅ allowed · 🔸 scoped (see notes) · — not allowed
 Invariants (unit-tested in `packages/types/test/navigation.test.ts`):
 - Students and parents can never mark attendance, enter marks or publish marks.
 - Platform admins hold no `school.*`, `attendance.*`, `marks.*` or `fees.*` permissions.
+
+### M2 permission matrix {#m2-permission-matrix}
+
+How the permissions above map to M2 actions (enforced in `require()` plus resource checks; full endpoint list in [API_M2.md](./API_M2.md)):
+
+| Action | School Admin | Teacher | Student | Parent |
+|---|---|---|---|---|
+| Configure school, years, terms, calendar | ✅ | — | — | — |
+| View calendar / today's context | ✅ | ✅ | ✅ | ✅ |
+| Manage classes, sections, subjects, rooms, assignments | ✅ | — | — | — |
+| Admit, edit, move, promote, transfer students; import CSV | ✅ | — | — | — |
+| View class list | ✅ any | 🔸 assigned sections | — | — |
+| View student photo | ✅ | 🔸 their sections | 🔸 self | 🔸 verified children |
+| Staff directory, employee IDs | ✅ | — | — | — |
+| Edit timetable, publish | ✅ | — | — | — |
+| View timetable | ✅ any view | 🔸 own | 🔸 own section | 🔸 verified children |
+| Open / mark / close register | ✅ any section | 🔸 assigned sections | — | — |
+| Correct after closing (with reason) | ✅ any time | 🔸 own sections, 7 days | — | — |
+| Show QR code | ✅ | 🔸 assigned sections | — | — |
+| Scan QR (check in) | — | — | 🔸 own register only | — |
+| View attendance | ✅ school | 🔸 assigned sections | 🔸 self | 🔸 verified children |
+| Request leave | ✅ for anyone | ✅ for self | — | 🔸 verified children |
+| Decide leave | ✅ (not own) | 🔸 class teacher for students, if enabled | — | — |
+| Reports (all) | ✅ | 🔸 class list, monthly register of own sections | — | — |
+| Dashboards | admin | teacher | student | parent |
+
+Cross-school ids always return **404**. Parents see nothing through a pending or revoked link.
 
 ## 4. Enforcement layers (P1)
 

@@ -41,6 +41,10 @@ class School(IdMixin, TimestampMixin, Base):
     onboarding_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspension_reason: Mapped[str | None] = mapped_column(Text)
+    website: Mapped[str | None] = mapped_column(String(200))
+    principal_name: Mapped[str | None] = mapped_column(String(120))
+    affiliation_number: Mapped[str | None] = mapped_column(String(40))
+    established_year: Mapped[int | None] = mapped_column(Integer)
 
 
 class SchoolApplication(InsertOnlyIdMixin, TimestampMixin, Base):

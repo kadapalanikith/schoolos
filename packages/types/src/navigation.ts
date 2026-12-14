@@ -358,9 +358,10 @@ export interface WorkspaceNavItem {
   /** Path relative to the workspace root ("" = home). */
   href: string;
   icon: string;
-  /** Required permission, or null for items every signed-in user sees. */
-  permission: Permission | null;
-  mobileTab?: boolean;
+  /** Required permission (any of, when a list), or null for items every signed-in user sees. */
+  permission: Permission | readonly Permission[] | null;
+  /** Bottom tab on mobile: always, or only for sessions holding any of these permissions. */
+  mobileTab?: boolean | readonly Permission[];
 }
 
 export interface WorkspaceNavGroup {
@@ -394,12 +395,78 @@ export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
     ],
   },
   {
+    label: "Daily work",
+    items: [
+      {
+        id: "attendance",
+        label: "Attendance",
+        href: "attendance",
+        icon: "calendar-check",
+        permission: ["attendance.mark", "attendance.read.school", "attendance.read.self", "attendance.read.linked_children"],
+        mobileTab: true,
+      },
+      {
+        id: "timetable",
+        label: "Timetable",
+        href: "timetable",
+        icon: "clock",
+        permission: ["school.timetable.manage", "timetable.read.own", "timetable.read.linked_children"],
+        mobileTab: ["timetable.read.own"],
+      },
+      {
+        id: "my-classes",
+        label: "My classes",
+        href: "my-classes",
+        icon: "users",
+        permission: "students.read.assigned_classes",
+      },
+      {
+        id: "leave",
+        label: "Leave",
+        href: "leave",
+        icon: "plane",
+        permission: ["leave.request.self", "leave.request.linked_children", "leave.approve", "leave.approve.assigned_classes"],
+        mobileTab: ["leave.request.self", "leave.request.linked_children"],
+      },
+      { id: "calendar", label: "Calendar", href: "calendar", icon: "calendar-days", permission: "calendar.read" },
+      {
+        id: "reports",
+        label: "Reports",
+        href: "reports",
+        icon: "chart-column",
+        permission: ["school.reports.read", "attendance.read.assigned_classes"],
+      },
+    ],
+  },
+  {
     label: "School",
     items: [
-      { id: "setup", label: "School profile", href: "school/setup", icon: "settings", permission: "school.settings.manage" },
-      { id: "people", label: "People", href: "school/people", icon: "users", permission: "school.staff.manage", mobileTab: true },
       { id: "students", label: "Students", href: "school/students", icon: "id-card", permission: "school.students.manage" },
+      {
+        id: "classes",
+        label: "Classes & subjects",
+        href: "school/classes",
+        icon: "layers",
+        permission: "school.academic_structure.manage",
+      },
+      { id: "staff", label: "Staff directory", href: "school/staff", icon: "briefcase", permission: "school.staff.manage" },
+      {
+        id: "people",
+        label: "Accounts & invites",
+        href: "school/people",
+        icon: "users",
+        permission: "school.staff.manage",
+        mobileTab: true,
+      },
       { id: "guardians", label: "Guardians", href: "school/guardians", icon: "shield-check", permission: "school.guardians.manage" },
+      {
+        id: "settings",
+        label: "Year & settings",
+        href: "school/settings",
+        icon: "sliders-horizontal",
+        permission: "school.settings.manage",
+      },
+      { id: "setup", label: "School profile", href: "school/setup", icon: "settings", permission: "school.settings.manage" },
       { id: "school-audit", label: "Audit log", href: "school/audit", icon: "scroll-text", permission: "school.audit.read" },
     ],
   },
@@ -422,19 +489,26 @@ export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
   },
 ];
 
+function grantedAny(granted: ReadonlySet<string>, required: Permission | readonly Permission[]): boolean {
+  return typeof required === "string" ? granted.has(required) : required.some((p) => granted.has(p));
+}
+
 /** Navigation for a session: only items whose permission the server granted. */
 export function workspaceNavigation(permissions: readonly string[]): WorkspaceNavGroup[] {
   const granted = new Set(permissions);
   return WORKSPACE_NAVIGATION.map((g) => ({
     ...g,
-    items: g.items.filter((i) => i.permission === null || granted.has(i.permission)),
+    items: g.items.filter((i) => i.permission === null || grantedAny(granted, i.permission)),
   })).filter((g) => g.items.length > 0);
 }
 
-/** At most five bottom tabs on mobile. */
+/** At most five bottom tabs on mobile; "Account" is always kept as the last tab. */
 export function workspaceTabs(permissions: readonly string[]): WorkspaceNavItem[] {
-  return workspaceNavigation(permissions)
+  const granted = new Set(permissions);
+  const tabs = workspaceNavigation(permissions)
     .flatMap((g) => g.items)
-    .filter((i) => i.mobileTab)
-    .slice(0, 5);
+    .filter((i) => i.mobileTab === true || (Array.isArray(i.mobileTab) && grantedAny(granted, i.mobileTab)));
+  const account = tabs.find((t) => t.id === "account");
+  const rest = tabs.filter((t) => t.id !== "account").slice(0, account ? 4 : 5);
+  return account ? [...rest, account] : rest;
 }

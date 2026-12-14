@@ -97,3 +97,10 @@ async def record_platform_now(**kwargs: Any) -> None:
     which must persist even though the triggering request is rolled back)."""
     async with scoped_session() as session:
         record_platform(session, **kwargs)
+
+
+async def record_tenant_now(**kwargs: Any) -> None:
+    """Write a tenant audit event in its own transaction (for denials and failures, which
+    must persist even though the triggering request is rolled back)."""
+    async with scoped_session(school_id=kwargs["school_id"]) as session:
+        record_tenant(session, **kwargs)
