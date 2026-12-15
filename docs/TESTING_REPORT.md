@@ -18,6 +18,8 @@
 | Backup and restore drill | ✅ local, invented data |
 | pip-audit / pnpm audit | ✅ none known / 5 moderate, 0 high or critical |
 
+**GitHub CI** for audit commit `9ed2d3e`, [PR #3](https://github.com/kadapalanikith/schoolos/pull/3): run [49568431919](https://github.com/kadapalanikith/schoolos/actions/runs/49568431919) passed all three jobs (238 API tests, 82 JS tests, dependency audits). CodeQL run [49568432336](https://github.com/kadapalanikith/schoolos/actions/runs/49568432336) reported 0 alerts. The browser flows run locally only.
+
 `tests/test_production_readiness.py` (37 tests) covers the audit's findings, including races against a real database.
 The M2 browser flow gained five steps: unsaved marks, promotion, period mode, accessibility and 360 px layout.
 After rebuilding web or marketing, restart its server before an E2E run; a stale server fails at the first form.

@@ -1,6 +1,7 @@
 # M2 production readiness report
 
 **Date:** 2026-12-15 · **Branch:** `feat/m2-production-readiness` (from `main` at `39a5df8`) · **Migration head:** `0005`
+**Pull request:** [PR #3](https://github.com/kadapalanikith/schoolos/pull/3) (draft, not merged) · **Audit commit:** `9ed2d3e`
 **Scope:** the whole application (P0, P1 and M2), audited after M2 was merged.
 
 ## 1. Verdict
@@ -132,7 +133,7 @@ These compare the same machine before and after. They are not a load test, and n
 
 - **Workflows:** actions are pinned to official release commits that run on Node 24. The three job names are unchanged.
   The API job now also runs migrations down and up.
-- **Added:** CodeQL for Python, TypeScript and workflows, and Dependabot. Neither has run yet.
+- **Added:** CodeQL for Python, TypeScript and workflows, and Dependabot. CodeQL's first run reported no alerts in any of the three. Dependabot starts after this branch reaches `main`.
 
 ## 9. Required before real student data
 
@@ -146,23 +147,23 @@ These compare the same machine before and after. They are not a load test, and n
 | 6 | Mobile test on real Android phones, including QR scanning. Alternatively, pilot on web only. | Devices |
 | 7 | O-02 and O-03 | Engineering |
 | 8 | An incident and breach procedure with named people | The school, the operator |
-| 9 | `main` protected (section 10) | Repository owner |
 
 An external penetration test is recommended before general release.
 
 ## 10. Branch protection
 
-**Not enabled, and its current state could not be read:** the GitHub CLI is installed on this machine but not signed in. PR #2 was merged before its checks finished, so nothing enforced them then.
+**Enabled on `main` on 2026-12-15** and read back from GitHub. Before that, GitHub reported the branch as not protected.
 
-After `gh auth login`, or in **Settings → Rules → Rulesets → New branch ruleset**, set:
+| Setting | Value confirmed by GitHub |
+|---|---|
+| Pull request required | Yes, with 0 required approvals, so the sole owner can merge |
+| Required checks (from GitHub Actions only) | `JS/TS — lint, typecheck, test, build` · `API — ruff, mypy, pytest (with PostgreSQL + Redis)` · `Dependency audit — pnpm audit, pip-audit` |
+| Branch must be up to date | Yes |
+| Applies to administrators | Yes |
+| Force pushes / deletion | Blocked / blocked |
+| Conversations must be resolved | Yes |
 
-- Target: the default branch. Enforcement: Active. Bypass list: empty.
-- Restrict deletions: on. Block force pushes: on.
-- Require a pull request before merging: on, with **0** required approvals, so a sole owner can still merge.
-- Require status checks to pass, and branches to be up to date. Add exactly:
-  - `JS/TS — lint, typecheck, test, build`
-  - `API — ruff, mypy, pytest (with PostgreSQL + Redis)`
-  - `Dependency audit — pnpm audit, pip-audit`
+CodeQL is not a required check. Renaming a required job blocks merging until this setting is updated.
 
 ## 11. Final verification
 
@@ -176,6 +177,17 @@ After `gh auth login`, or in **Settings → Rules → Rulesets → New branch ru
 | ruff, mypy strict, ESLint, Prettier, TypeScript | pass | pass |
 | Web and marketing builds, Android bundle, expo-doctor | pass | pass (doctor 20/20) |
 | API container | not checked | builds, runs as non-root, refuses unsafe production settings |
+
+**On GitHub**, for the audit commit `9ed2d3e` ([PR #3](https://github.com/kadapalanikith/schoolos/pull/3)):
+
+| Job | Run | Result |
+|---|---|---|
+| JS/TS | [49568431919](https://github.com/kadapalanikith/schoolos/actions/runs/49568431919) | ✅ 82 tests passed; lint, types and builds passed |
+| API | [49568431919](https://github.com/kadapalanikith/schoolos/actions/runs/49568431919) | ✅ 238 tests passed; ruff and mypy passed; migrations up, down and up |
+| Dependency audit | [49568431919](https://github.com/kadapalanikith/schoolos/actions/runs/49568431919) | ✅ pip-audit: none known; pnpm: 5 moderate, 0 high or critical |
+| CodeQL: Python, TypeScript, workflows | [49568432336](https://github.com/kadapalanikith/schoolos/actions/runs/49568432336) | ✅ 0 alerts |
+
+No job reported a warning; the Node 20 deprecations are gone. The browser flows do not run in CI. Later commits have their own checks on the pull request page.
 
 Two failures were seen on the way and explained. The accessibility step failed in 3 of 7 early runs because it measured colours
 during a fade; it now waits, and passed in every run since. One P1 run failed because the marketing

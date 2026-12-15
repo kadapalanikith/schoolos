@@ -1,7 +1,7 @@
 # Implementation Status
 
 **Phase:** P0 approved (2026-12-14). P1 merged to `main` (`8baee5f`, PR #1). **M2 / P2 merged** to `main` (`39a5df8`, PR #2). **Production-readiness audit complete** (2026-12-15, [report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md)). M3 not started.
-**Branch:** `feat/m2-production-readiness` · **Migration head:** `0005`
+**Branch:** `feat/m2-production-readiness`, [PR #3](https://github.com/kadapalanikith/schoolos/pull/3) (draft) · **Verdict:** not safe for real student data; 11 findings open · **`main`:** protected since 2026-12-15 · **Migration head:** `0005`
 
 Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Implemented, verification partial (e.g. built/typechecked, not run on a device) · 🧪 Mocked · ❔ Unverified · ⏭ Deferred (not built in M2, with reason) · ⛔ Blocked / external dependency
 
@@ -77,7 +77,7 @@ Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Imple
 | 15 | Workspace routing `/[school]/[role]` (roadmap wording) | 🟡 changed | Implemented as `/app/...` with the active school/role held in the **server-side session**, so no school id ever appears in, or is trusted from, the URL. Recorded as a deliberate deviation |
 | 16 | Mobile sign-in (OTP/password/MFA), SecureStore tokens, single-flight refresh, workspace switcher, parent children, account | 🟡 | Typecheck and Android bundle ✅; **not run on a device or emulator** |
 | 17 | OpenAPI → generated TS client | 🟡 | `@schoolos/api-client` is a **hand-written** typed client with contract types in `@schoolos/types` (6 tests). Generation from OpenAPI is not built |
-| 18 | CI with audit scanning | 🟡 | `dependency-audit` job runs and passes on GitHub (run 49377919742). Dependabot and CodeQL added in the readiness branch; not yet run |
+| 18 | CI with audit scanning | 🟡 | `dependency-audit` job runs and passes on GitHub (run 49377919742). CodeQL added and passing with 0 alerts (run [49568432336](https://github.com/kadapalanikith/schoolos/actions/runs/49568432336)). Dependabot configured; starts once merged |
 | 19 | Documentation | ✅ | TECHNICAL_DECISIONS TD-019–032, SECURITY_REQUIREMENTS, DATABASE_DESIGN, USER_ROLES_AND_PERMISSIONS, SMS_PROVIDER_MSG91, TESTING_REPORT, HANDOFF, PHASE_P1_COMPLETION_REPORT |
 
 ## Built code: what works

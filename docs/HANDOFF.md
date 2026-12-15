@@ -1,6 +1,6 @@
 # M2 Handoff
 
-**Phase:** M2 / P2 (school operations) · **Date:** 2026-12-15 · **State:** M2 **merged** to `main` (`39a5df8`, [PR #2](https://github.com/kadapalanikith/SchoolOS/pull/2)); production-readiness audit done on `feat/m2-production-readiness`. **M3 has not been started.**
+**Phase:** M2 / P2 (school operations) · **Date:** 2026-12-15 · **State:** M2 **merged** to `main` (`39a5df8`, [PR #2](https://github.com/kadapalanikith/SchoolOS/pull/2)); production-readiness audit in [PR #3](https://github.com/kadapalanikith/schoolos/pull/3) (draft, from `feat/m2-production-readiness`, audit commit `9ed2d3e`). **M3 has not been started.**
 **Verdict:** not safe for real student data yet. The reasons and the required steps are in [PHASE_M2_PRODUCTION_READINESS_REPORT.md](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9.
 
 Full report: [PHASE_M2_COMPLETION_REPORT.md](./PHASE_M2_COMPLETION_REPORT.md) · status: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · evidence: [TESTING_REPORT.md](./TESTING_REPORT.md#m2) · architecture: [architecture/M2_SCHOOL_OPERATIONS.md](./architecture/M2_SCHOOL_OPERATIONS.md) · API: [API_M2.md](./API_M2.md) · import: [guides/STUDENT_IMPORT_GUIDE.md](./guides/STUDENT_IMPORT_GUIDE.md) · QR: [security/ATTENDANCE_QR_SECURITY.md](./security/ATTENDANCE_QR_SECURITY.md) · decisions TD-033–041.
@@ -93,10 +93,10 @@ pnpm e2e        # P1 (20 steps) then M2 (31 steps); `pnpm e2e:m2` runs M2 only
 5. **QR residual risks** (TD-037): a borrowed phone and live relay within one window. Device binding and proximity checks are not built.
 6. **Photos are stored in PostgreSQL** (TD-039). Move them to object storage before scale.
 7. **Not built:** guardian consent capture (roadmap P2 bullet); deferred to M3/P4 with the DPDP review.
-8. **`main` is not known to be protected**, and the GitHub CLI is not signed in. Exact settings are in the readiness report §10.
+8. **11 audit findings remain open** (4 medium, 6 low, 1 informational): readiness report §4. `main` is now protected (§10): changes need a pull request and three passing checks, for administrators too.
 9. 5 moderate `pnpm audit` findings in mobile build tooling, unchanged from `main`.
 10. **Still before production (from P1):** a nonce-based CSP, the breached-password check, step-up re-authentication, the production email provider and the privacy legal review.
 
 ## Next step
 
-Review the production-readiness PR and merge it only after its checks pass. Then work through the readiness report §9. M3 starts only when requested.
+Review [PR #3](https://github.com/kadapalanikith/schoolos/pull/3), mark it ready and merge it once its checks pass. Then work through the readiness report §9. M3 starts only when requested.
