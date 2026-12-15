@@ -95,7 +95,11 @@ function CreateLink({ onCreated }: { onCreated: () => void }) {
     () => api.students.list({ q: studentQuery.trim() || undefined, status: "active", sort: "name", page_size: 100 }),
     [studentQuery],
   );
-  const parents = useAsync(() => api.school.members({ role: "parent", status: "active", page_size: 100 }), []);
+  const [parentQuery, setParentQuery] = useState("");
+  const parents = useAsync(
+    () => api.school.members({ role: "parent", status: "active", q: parentQuery.trim() || undefined, page_size: 100 }),
+    [parentQuery],
+  );
   const [studentId, setStudentId] = useState("");
   const [parentId, setParentId] = useState("");
   const [relationship, setRelationship] = useState<GuardianRelationship>("mother");
@@ -136,6 +140,9 @@ function CreateLink({ onCreated }: { onCreated: () => void }) {
                 </option>
               ))}
             </select>
+          </Field>
+          <Field label="Find parent" hint="Search by name. The list below shows up to 100 matches.">
+            <Input value={parentQuery} onChange={(e) => (setParentQuery(e.target.value), setParentId(""))} />
           </Field>
           <Field label="Parent" required hint="Add parents on the People page first.">
             <select className={inputClasses} value={parentId} onChange={(e) => setParentId(e.target.value)}>

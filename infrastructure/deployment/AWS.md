@@ -17,6 +17,10 @@
 | Observability | CloudWatch Logs (JSON), metrics, alarms; OpenTelemetry → X-Ray or a vendor | See `../monitoring/README.md` |
 | Mobile | Expo EAS Build/Submit | Bundle IDs `app.schoolos.mobile` |
 
+**Production settings the API enforces at start-up:** https web, CORS and MSG91 URLs; `ssl=require` or stricter to PostgreSQL; `rediss://` to Redis; trusted proxy ranges no broader than /8 (use the load balancer and web subnets).
+
+**Scheduled task:** `python -m app.cli purge-expired`, daily. **Backups:** see [the runbook](../../docs/guides/BACKUP_RESTORE_RUNBOOK.md).
+
 **Region:** ap-south-1 (Mumbai) for data residency; backups stay in India.
 
 **Environments:** separate AWS accounts (or at least VPCs) for staging and production; no production data in staging.

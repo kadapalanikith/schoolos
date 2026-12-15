@@ -192,7 +192,7 @@ export function createApiClient(options: ClientOptions) {
       logoutAll: () => post<StatusMessage>("/api/v1/auth/logout-all"),
       sessions: () => get<SessionSummary[]>("/api/v1/auth/sessions"),
       revokeSession: (id: string) => del<StatusMessage>(`/api/v1/auth/sessions/${encodeURIComponent(id)}`),
-      invitation: (token: string) => get<InvitationPreview>(`/api/v1/auth/invitations/${encodeURIComponent(token)}`),
+      invitation: (token: string) => post<InvitationPreview>("/api/v1/auth/invitations/preview", { token }),
       acceptInvitation: (token: string, password: string) => post<StatusMessage>("/api/v1/auth/invitations/accept", { token, password }),
       activate: (token: string, password: string) => post<StatusMessage>("/api/v1/auth/account/activate", { token, password }),
       forgotPassword: (email: string) => post<StatusMessage>("/api/v1/auth/password/forgot", { email }),
@@ -394,7 +394,8 @@ export function createApiClient(options: ClientOptions) {
       qrToken: (sessionId: string) => get<Ops.QrToken>(`/api/v1/attendance/sessions/${id(sessionId)}/qr`),
       restartQr: (sessionId: string) => post<Ops.SessionDetail>(`/api/v1/attendance/sessions/${id(sessionId)}/qr/restart`),
       checkIn: (token: string) => post<Ops.QrCheckInResult>("/api/v1/attendance/qr/check-in", { token }),
-      overview: (date?: string) => get<Ops.AttendanceOverview>("/api/v1/attendance/overview", { date }),
+      overview: (date?: string, periodId?: string) =>
+        get<Ops.AttendanceOverview>("/api/v1/attendance/overview", { date, period_id: periodId }),
       sectionSummary: (sectionId: string, q: { from?: string; to?: string } = {}) =>
         get<Ops.SectionSummary>(`/api/v1/attendance/sections/${id(sectionId)}/summary`, q),
       student: (studentId: string, q: { from?: string; to?: string } = {}) =>

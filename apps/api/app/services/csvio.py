@@ -6,7 +6,7 @@ carriage return) is prefixed with an apostrophe so Excel/Sheets treat it as text
 
 import csv
 import io
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import date
 from typing import Any
 
@@ -52,18 +52,31 @@ def csv_response(filename: str, header: Sequence[str], rows: Iterable[Sequence[A
     )
 
 
+def _records(reader: Any) -> Iterator[list[str]]:
+    try:
+        yield from reader
+    except csv.Error as exc:
+        raise ValueError(
+            f"The file couldn't be read near line {reader.line_num}. Check for unmatched quotes."
+        ) from exc
+
+
 def read_csv(text: str, *, max_rows: int) -> tuple[list[str], list[dict[str, str]]]:
     """Parse CSV text into normalised headers and row dicts. Raises ValueError."""
     if text.startswith("﻿"):
         text = text[1:]
-    reader = csv.reader(io.StringIO(text))
+    if "\x00" in text:
+        raise ValueError("This isn't a text file. Save the sheet as CSV (UTF-8) and try again.")
+    reader = csv.reader(io.StringIO(text), strict=True)
     try:
-        raw_header = next(reader)
+        raw_header = next(_records(reader))
     except StopIteration as exc:
         raise ValueError("The file is empty.") from exc
     header = [h.strip().lower().replace(" ", "_") for h in raw_header]
     rows: list[dict[str, str]] = []
-    for values in reader:
+    # strict=True turns a stray or unclosed quote into an error: otherwise every following row
+    # would silently become part of one cell.
+    for values in _records(reader):
         if not any(v.strip() for v in values):
             continue
         if len(rows) >= max_rows:

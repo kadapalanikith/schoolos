@@ -37,7 +37,15 @@ interface Draft {
  * roll, and nothing is shown as saved until the server confirms. Closed registers can still be
  * corrected, but every change then needs a reason and is kept as an audit trail.
  */
-export function Register({ sessionId, onChanged }: { sessionId: string; onChanged?: () => void }) {
+export function Register({
+  sessionId,
+  onChanged,
+  onDirtyChange,
+}: {
+  sessionId: string;
+  onChanged?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [session, setSession] = useState<SessionDetail | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [draft, setDraft] = useState<Record<string, Draft>>({});
@@ -72,7 +80,12 @@ export function Register({ sessionId, onChanged }: { sessionId: string; onChange
       })
       .map((e) => ({ student_id: e.student_id, status: draft[e.student_id]!.status, note: draft[e.student_id]!.note || null }));
   }, [draft, session]);
-  dirtyRef.current = changes.length > 0;
+  const dirty = changes.length > 0;
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   // Live roster while the QR code is on screen (students checking in).
   useEffect(() => {
@@ -144,7 +157,10 @@ export function Register({ sessionId, onChanged }: { sessionId: string; onChange
       </CardHeader>
       <CardContent className="grid gap-4">
         {!session.can_edit ? (
-          <Callout tone="info">You can view this register. Only the section&apos;s teachers and administrators can change it.</Callout>
+          <Callout tone="info">
+            You can view this register but not change it. Teachers can change registers from the last 7 days; an administrator can change
+            older ones.
+          </Callout>
         ) : null}
         {closed && session.can_edit ? (
           <Callout tone="warning" title="This register is closed">

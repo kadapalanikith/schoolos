@@ -126,10 +126,19 @@ def upgrade() -> None:
         UPDATE memberships SET accepted_at = updated_at
           WHERE accepted_at IS NULL AND status = 'active' AND role <> 'parent';
 
+        -- The scope is set and restored in the body: a "SET app.scope" clause on the function
+        -- would need a superuser, which a managed PostgreSQL service doesn't provide.
         CREATE OR REPLACE FUNCTION app.user_has_platform_role(p_user uuid) RETURNS boolean
-        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public SET app.scope = 'platform' AS $$
-          SELECT EXISTS (SELECT 1 FROM platform_role_assignments WHERE user_id = p_user)
-        $$;
+        LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+        DECLARE
+          previous text := current_setting('app.scope', true);
+          result boolean;
+        BEGIN
+          PERFORM set_config('app.scope', 'platform', true);
+          SELECT EXISTS (SELECT 1 FROM platform_role_assignments WHERE user_id = p_user) INTO result;
+          PERFORM set_config('app.scope', COALESCE(previous, ''), true);
+          RETURN result;
+        END $$;
         REVOKE ALL ON FUNCTION app.user_has_platform_role(uuid) FROM PUBLIC;
 
         CREATE OR REPLACE FUNCTION app.guard_membership() RETURNS trigger

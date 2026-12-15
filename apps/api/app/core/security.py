@@ -1,5 +1,6 @@
 """Cryptographic primitives. Nothing here logs secrets, tokens or codes."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -75,6 +76,21 @@ def verify_password(password_hash: str | None, password: str) -> bool:
         )
     except (VerifyMismatchError, VerificationError, InvalidHashError):
         return False
+
+
+# Argon2 is deliberately slow and uses 64 MiB per call. It runs in a worker thread so it never
+# blocks the event loop, and the semaphore bounds memory during a sign-in rush.
+_hash_slots = asyncio.Semaphore(4)
+
+
+async def verify_password_async(password_hash: str | None, password: str) -> bool:
+    async with _hash_slots:
+        return await asyncio.to_thread(verify_password, password_hash, password)
+
+
+async def hash_password_async(password: str) -> str:
+    async with _hash_slots:
+        return await asyncio.to_thread(hash_password, password)
 
 
 def password_needs_rehash(password_hash: str) -> bool:

@@ -6,7 +6,7 @@ import { Badge, Button, Callout, Card, CardContent, CardHeader, CardTitle, Empty
 import { CalendarCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   AttendanceBadge,
   ClosedDay,
@@ -63,7 +63,12 @@ function StaffAttendance() {
   const sectionId = params.get("section");
   const periodId = params.get("period");
 
-  const overview = useAsync(() => (isAdmin && date ? api.attendance.overview(date) : Promise.resolve(null)), [isAdmin, date]);
+  // In period mode the list beside a register shows the same period as that register.
+  const listPeriod = ctx.data?.attendance_mode === "period" && periodId ? periodId : undefined;
+  const overview = useAsync(
+    () => (isAdmin && date ? api.attendance.overview(date, listPeriod) : Promise.resolve(null)),
+    [isAdmin, date, listPeriod],
+  );
   const teaching = useAsync(() => (!isAdmin ? api.me.teaching() : Promise.resolve(null)), [isAdmin]);
   const periods = useAsync<PeriodOut[]>(
     () => (ctx.data?.attendance_mode === "period" && ctx.data.active_year ? api.timetable.periods() : Promise.resolve([])),
@@ -87,13 +92,20 @@ function StaffAttendance() {
       .finally(() => setOpening(false));
   }, [sectionId, periodId, date, needsPeriod]);
 
+  const unsaved = useRef(false);
+  const onDirtyChange = useCallback((dirty: boolean) => {
+    unsaved.current = dirty;
+  }, []);
   const go = (next: Record<string, string | null>) => {
+    // Opening another register would drop marks that haven't been saved yet.
+    if (unsaved.current && !window.confirm("You have unsaved marks on this register. Leave without saving them?")) return false;
     const q = new URLSearchParams(params.toString());
     for (const [k, v] of Object.entries(next)) {
       if (v) q.set(k, v);
       else q.delete(k);
     }
     router.replace(`/app/attendance?${q.toString()}`);
+    return true;
   };
 
   if (ctx.error) return <LoadError error={ctx.error} onRetry={ctx.reload} />;
@@ -132,7 +144,7 @@ function StaffAttendance() {
               type="date"
               value={date}
               max={ctx.data.today}
-              onChange={(e) => e.target.value && (setDate(e.target.value), go({ date: e.target.value }))}
+              onChange={(e) => e.target.value && go({ date: e.target.value }) && setDate(e.target.value)}
             />
           </Field>
         }
@@ -200,6 +212,11 @@ function StaffAttendance() {
               </Select>
             </Field>
           ) : null}
+          {needsPeriod && sectionId && !periodId ? (
+            <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+              Your school takes attendance every period. Choose the period to open its register.
+            </p>
+          ) : null}
           {!sectionId ? (
             <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
               Choose a section to open its register.
@@ -207,7 +224,14 @@ function StaffAttendance() {
           ) : null}
           {opening ? <Spinner label="Opening register" /> : null}
           {openError ? <Callout tone="danger">{openError}</Callout> : null}
-          {session ? <Register key={session.id} sessionId={session.id} onChanged={isAdmin ? overview.reload : undefined} /> : null}
+          {session ? (
+            <Register
+              key={session.id}
+              sessionId={session.id}
+              onChanged={isAdmin ? overview.reload : undefined}
+              onDirtyChange={onDirtyChange}
+            />
+          ) : null}
           {sectionId && !opening ? <SectionSummaryLink sectionId={sectionId} /> : null}
         </section>
       </div>

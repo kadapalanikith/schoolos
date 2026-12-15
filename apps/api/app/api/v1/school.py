@@ -354,6 +354,11 @@ async def _load_member(
 async def _ensure_not_last_admin(db: AsyncSession, m: Membership) -> None:
     if m.role != "school_admin" or m.status != "active":
         return
+    # Serialise removals of administrators: two of them removing each other at the same
+    # moment would otherwise both see "one other left".
+    await db.execute(
+        select(School.id).where(School.id == m.school_id).with_for_update(key_share=True)
+    )
     count = (
         await db.execute(
             select(func.count())

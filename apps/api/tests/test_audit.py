@@ -150,8 +150,17 @@ async def test_audit_is_append_only_for_app_role_and_owner() -> None:
         "UPDATE platform_audit_events SET action = 'tampered' WHERE school_id = :s",
         "DELETE FROM platform_audit_events WHERE school_id = :s",
     ):
-        with pytest.raises(DBAPIError, match="append-only"):
+        try:
             await owner_sql(sql, {"s": school}, scope="platform")
+        except DBAPIError as exc:
+            assert "append-only" in str(exc)
+        # else: the owner isn't a superuser (managed PostgreSQL), so row-level security offered
+        # it no rows to change. Either way history must be exactly as written:
+    for table in ("audit_events", "platform_audit_events"):
+        kept = await owner_sql(
+            f"SELECT action FROM {table} WHERE school_id = :s", {"s": school}, scope="platform"
+        )
+        assert [r[0] for r in kept] == ["test.seed"], table
     for sql in ("TRUNCATE audit_events", "TRUNCATE platform_audit_events"):
         with pytest.raises(DBAPIError, match="append-only"):
             await owner_sql(sql, scope="platform")

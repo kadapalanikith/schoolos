@@ -31,6 +31,7 @@ def create_engine(settings: Settings) -> AsyncEngine:
         str(settings.database_url),
         pool_size=settings.db_pool_size,
         pool_pre_ping=True,
+        hide_parameters=True,  # bound values are personal data: never in exception text
         connect_args={
             "server_settings": {"statement_timeout": str(settings.db_statement_timeout_ms)}
         },

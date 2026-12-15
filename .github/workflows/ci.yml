@@ -12,14 +12,17 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Actions are pinned to the commit of an official release, so a moved tag can't change what
+# runs here. Dependabot (.github/dependabot.yml) proposes updates.
 jobs:
   js:
     name: JS/TS — lint, typecheck, test, build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -60,8 +63,9 @@ jobs:
       run:
         working-directory: apps/api
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --frozen
       - name: Create non-owner app role (RLS applies to it)
         run: |
@@ -70,24 +74,27 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app
-      - run: uv run alembic upgrade head
+      # Up, all the way down and up again, on the empty CI database.
+      - run: uv run alembic upgrade head && uv run alembic downgrade base && uv run alembic upgrade head
       - run: uv run pytest -v -rs
 
   dependency-audit:
     name: Dependency audit — pnpm audit, pip-audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       # No `cache: pnpm` here: this job never runs `pnpm install`, so the pnpm store
       # doesn't exist and setup-node's post-step cache save would fail.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       # Fails on high/critical advisories. Moderate findings are reviewed in
-      # docs/TESTING_REPORT.md (P1: 5 moderate, mobile build-time transitive only).
+      # docs/PHASE_M2_PRODUCTION_READINESS_REPORT.md (5 moderate, mobile toolchain only).
       - run: pnpm audit --audit-level high
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: pip-audit (API lockfile)
         working-directory: apps/api
         run: |

@@ -383,7 +383,9 @@ async def test_shared_teacher_joins_a_second_school_through_the_api(app) -> None
         assert (await c.post(f"/api/v1/school/members/{mid}/recovery")).status_code == 409
     token = str((await read_outbox(teacher.email))[0]["body"]).split("#token=")[1].split()[0]
     async with make_client(app) as anon:
-        preview = (await anon.get(f"/api/v1/auth/invitations/{token}")).json()
+        preview = (
+            await anon.post("/api/v1/auth/invitations/preview", json={"token": token})
+        ).json()
         assert preview["requires_new_password"] is False
         # Accepting needs the existing password — the invitation can't reset it.
         bad = await anon.post(

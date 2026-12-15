@@ -86,3 +86,19 @@ request. A successful first check-in is audited as `attendance.qr_check_in`.
 3. **Clock skew.** Windows use server time only; the client never supplies a time.
 4. **Not verified on physical devices.** The scanner compiled into the Android bundle,
    but no camera scan has been performed on a real device or emulator.
+
+## Recommendations for proxy check-in and live relay
+
+A valid code shows only that a signed-in student account submitted it in time. It does **not** prove who held the phone or where they were.
+
+| Option | Helps against | Cost and concern | Recommendation |
+|---|---|---|---|
+| Teacher compares the live roster with the room before closing | Both | A minute per class | **Use in any pilot**; make it a written rule |
+| Show the number checked in beside a head count the teacher enters | Both | Small change, no new personal data | Build next |
+| Teacher calls a few checked-in names at random | Both | None | Use in any pilot |
+| Shorter rotation (10–15 s) and a shorter check-in window | Relay | Slow phones may miss a code | Test on real devices first; already a school setting |
+| Flag one device checking in several students | Borrowed phone | A device identifier for children; shared family phones | Privacy and usability assessment first |
+| Location, Wi-Fi or Bluetooth proximity | Relay | Location data about children; poor indoor accuracy | Not recommended without legal advice and an assessment |
+| Face or fingerprint checks | Both | Biometrics of children | Do not build |
+
+Schools that need certainty should use the teacher-marked register.

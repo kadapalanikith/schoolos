@@ -32,6 +32,19 @@ async def hit(name: str, identity: str, limit: int, window_seconds: int) -> Rate
     return RateResult(allowed=int(count) <= limit, count=int(count), retry_after=max(int(ttl), 1))
 
 
+_REFUND = """
+local c = tonumber(redis.call('GET', KEYS[1]) or '0')
+if c > 0 then return redis.call('DECR', KEYS[1]) end
+return 0
+"""
+
+
+async def refund(name: str, identity: str) -> None:
+    """Give back one hit after a *successful* attempt. Limits keyed by IP address must count
+    abuse, not people: a whole school, or a mobile carrier's customers, share one address."""
+    await get_redis().eval(_REFUND, 1, rl_key(name, identity))
+
+
 async def peek(name: str, identity: str) -> int:
     value = await get_redis().get(rl_key(name, identity))
     return int(value or 0)

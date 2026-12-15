@@ -267,3 +267,21 @@ This partly closes the P1 gap "OpenAPI → generated TS client" for M2's surface
 - **Local dates:** "today", working days, holidays, the late threshold, register dates and dashboard periods are all computed in `schools.timezone` (an IANA zone, validated).
 - **Configuration, not code:** every operational rule is a per-school setting edited in the UI. These include working days and hours, attendance mode, late minutes, minimum attendance, numbering formats, QR timings and the leave approver.
 - **No hard-coding:** nothing about any specific school, including the planned pilot, is hard-coded.
+
+## TD-042: Migrations must not need a superuser
+**Status:** Accepted (production readiness)
+**Decision:** functions set and restore `app.scope` in their bodies, and Alembic runs in platform scope. 0002 and 0003 were corrected in place because they had run only on development databases; 0005 brings those databases to the same state.
+**Why:** managed PostgreSQL gives no superuser. Forced row-level security would otherwise make data copies match no rows, without an error.
+
+## TD-043: Address limits count failures, not people
+**Status:** Accepted (production readiness)
+**Decision:** a successful sign-in, refresh or code check gives back its count against the address limit. Limits per account are unchanged.
+**Why:** a whole school often shares one internet address.
+
+## TD-044: Retention starts with the data nobody needs
+**Status:** Accepted (production readiness)
+**Decision:** `python -m app.cli purge-expired` erases expired import previews, and check-in addresses after 400 days. Other periods wait for legal advice.
+
+## TD-045: CI actions are pinned to commits
+**Status:** Accepted (production readiness)
+**Decision:** every action is pinned to the commit of an official release, with the version in a comment. Dependabot proposes updates. CodeQL runs in its own workflow, so the three required check names stay the same.

@@ -32,7 +32,7 @@ PUBLIC_ROUTES = {
     ("POST", "/api/v1/auth/otp/verify"),
     ("POST", "/api/v1/auth/refresh"),
     ("POST", "/api/v1/auth/logout"),
-    ("GET", "/api/v1/auth/invitations/{token}"),
+    ("POST", "/api/v1/auth/invitations/preview"),
     ("POST", "/api/v1/auth/invitations/accept"),
     ("POST", "/api/v1/auth/account/activate"),
     ("POST", "/api/v1/auth/password/reset"),
@@ -232,8 +232,12 @@ async def test_admin_invites_only_grantable_roles_and_manages_own_school(app) ->
         second = str((await read_outbox(email))[0]["body"]).split("#token=")[1].split()[0]
         assert first != second
         async with make_client(app) as anon:
-            assert (await anon.get(f"/api/v1/auth/invitations/{first}")).status_code == 404
-            assert (await anon.get(f"/api/v1/auth/invitations/{second}")).status_code == 200
+            assert (
+                await anon.post("/api/v1/auth/invitations/preview", json={"token": first})
+            ).status_code == 404
+            assert (
+                await anon.post("/api/v1/auth/invitations/preview", json={"token": second})
+            ).status_code == 200
         # Parents need a phone; staff need an email.
         assert (
             await c.post("/api/v1/school/members", json={"role": "parent", "full_name": "P"})

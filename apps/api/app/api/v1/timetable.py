@@ -239,6 +239,10 @@ async def update_period(
             p = await db.get(Period, period_id, with_for_update=True)
             if p is None:
                 raise NotFoundError("That period doesn't exist.")
+            y = await ops.resolve_year(db, p.academic_year_id)
+            assert y is not None
+            if y.status == "closed":
+                raise AppError("year_closed", "A closed academic year can't be changed.", 409)
             changes = body.model_dump(exclude_unset=True, exclude_none=True)
             starts, ends = changes.get("starts_at", p.starts_at), changes.get("ends_at", p.ends_at)
             if ends <= starts:
@@ -652,10 +656,10 @@ async def delete_slot(
 ) -> Response:
     try:
         async with tenant(principal) as db:
-            s = await db.get(TimetableSlot, slot_id, with_for_update=True)
+            s = await db.get(TimetableSlot, slot_id)
             if s is None:
                 raise NotFoundError("That lesson doesn't exist.")
-            v = await _version(db, s.version_id)
+            v = await _version(db, s.version_id, lock=True)  # waits for a running publish
             if v.status != "draft":
                 raise AppError(
                     "not_draft", "Only a draft timetable can be changed. Copy it first.", 409

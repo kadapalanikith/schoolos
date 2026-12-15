@@ -1,6 +1,6 @@
 # Phase P1 Completion Report — Accounts, Tenancy and School Onboarding
 
-**Date:** 2026-12-14 · **Branch:** `feat/p1-identity-school-infrastructure` · **Migration head:** `0003` · **Status:** implementation complete, **awaiting review**. P2 not started. Nothing pushed; `main` unchanged.
+**Date:** 2026-12-14 · **Branch:** `feat/p1-identity-school-infrastructure` · **Migration head:** `0003` · **Status:** **merged to `main`** (`8baee5f`, PR #1). Nothing pushed; `main` unchanged.
 
 ---
 
@@ -43,7 +43,7 @@ Files in the final commit:
 - New (6): `alembic/versions/20261214_0003_tenant_identity_boundary.py`, `app/auth/credentials.py`, `app/integrations/sms/guard.py`, `tests/test_identity_boundary.py`, `tests/test_sms_guard.py`, and this report.
 - Modified: auth, school, service, cli, config, middleware, models, SMS base/factory, test helpers, web/marketing `next.config.ts`, CI workflow, `.env.example` and docs.
 
-Committed with approval on 2026-12-14; not pushed, not merged.
+Committed with approval on 2026-12-14; since merged through PR #1 (`8baee5f`).
 
 ## 4. Architecture and data model
 
@@ -153,7 +153,7 @@ New in this session: `SCHOOLOS_SMS_ALLOWED_COUNTRY_CODES` (default `["91"]`), `S
 
 - **Production SMS (MSG91): not verified.** The development outbox was used everywhere, and the adapter was tested only against mocked HTTP. No real SMS was sent.
 - Production email: none (development outbox).
-- GitHub Actions CI, including the new audit job: not run (nothing pushed).
+- GitHub Actions CI, including the new audit job: not run at the time; it has since passed on `main`.
 - Mobile app on a device or emulator; iOS bundle in this session; screen-reader and Lighthouse checks: not run.
 
 ## 14. Known limitations and security limitations

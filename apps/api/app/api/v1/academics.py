@@ -127,24 +127,30 @@ async def require_teacher(db: AsyncSession, membership_id: uuid.UUID) -> Members
 # ---- classes ---------------------------------------------------------------------------------
 
 
-async def _class_out(db: AsyncSession, c: SchoolClass) -> ClassOut:
-    year_id = await ops.active_year_id(db)
-    count = 0
-    if year_id:
-        count = (
+async def _class_outs(db: AsyncSession, classes: list[SchoolClass]) -> list[ClassOut]:
+    counts: dict[uuid.UUID, int] = dict(
+        (
             await db.execute(
-                select(func.count())
-                .select_from(Section)
-                .where(Section.class_id == c.id, Section.academic_year_id == year_id)
+                select(Section.class_id, func.count())
+                .where(Section.academic_year_id == await ops.active_year_id(db))
+                .group_by(Section.class_id)
             )
-        ).scalar_one()
-    return ClassOut(
-        id=c.id,
-        name=c.name,
-        sort_order=c.sort_order,
-        status=c.status,
-        section_count=count,
+        ).all()
     )
+    return [
+        ClassOut(
+            id=c.id,
+            name=c.name,
+            sort_order=c.sort_order,
+            status=c.status,
+            section_count=counts.get(c.id, 0),
+        )
+        for c in classes
+    ]
+
+
+async def _class_out(db: AsyncSession, c: SchoolClass) -> ClassOut:
+    return (await _class_outs(db, [c]))[0]
 
 
 @router.get("/classes", response_model=list[ClassOut])
@@ -153,7 +159,7 @@ async def list_classes(principal: Principal = Depends(require(MANAGE))) -> list[
         rows = (
             await db.execute(select(SchoolClass).order_by(SchoolClass.sort_order, SchoolClass.name))
         ).scalars()
-        return [await _class_out(db, c) for c in rows]
+        return await _class_outs(db, list(rows))
 
 
 @router.post("/classes", response_model=ClassOut, status_code=201)

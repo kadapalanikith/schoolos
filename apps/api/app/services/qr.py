@@ -21,7 +21,7 @@ import time
 import uuid
 from dataclasses import dataclass
 
-from app.core.security import derive_key
+from app.core.security import constant_time_equals, derive_key
 
 PREFIX = "SOSQR1"
 
@@ -86,7 +86,7 @@ def verify(
     if parsed.window > window:
         return "invalid"
     expected = _signature(school_id, parsed.session_id, nonce, parsed.window)
-    if not hmac.compare_digest(expected, parsed.signature):
+    if not constant_time_equals(expected, parsed.signature):
         return "invalid"
     if parsed.window < window - 1:
         return "expired"

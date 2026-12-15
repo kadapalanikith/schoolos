@@ -146,7 +146,7 @@ async def test_full_lifecycle_approval_to_active(app) -> None:
     mail = await read_outbox(body["contact_email"])
     token = str(mail[0]["body"]).split("#token=")[1].split()[0]
     async with make_client(app) as c:
-        preview = (await c.get(f"/api/v1/auth/invitations/{token}")).json()
+        preview = (await c.post("/api/v1/auth/invitations/preview", json={"token": token})).json()
         assert preview["role"] == "school_admin" and preview["requires_new_password"] is True
         assert (
             await c.post(

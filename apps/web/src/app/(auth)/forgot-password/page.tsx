@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ message: string; available: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
@@ -22,9 +22,13 @@ export default function ForgotPasswordPage() {
         </Link>
       }
     >
-      {sent ? (
+      {sent && !sent.available ? (
+        <Callout tone="warning" title="No email was sent">
+          {sent.message}
+        </Callout>
+      ) : sent ? (
         <Callout tone="success" title="Check your email">
-          {sent} The link expires in 30 minutes. Students without email: ask your school to reset your access.
+          {sent.message} The link expires in 30 minutes. Students without email: ask your school to reset your access.
         </Callout>
       ) : (
         <form
@@ -35,7 +39,12 @@ export default function ForgotPasswordPage() {
             setError(null);
             api.auth
               .forgotPassword(email)
-              .then((r) => setSent(r.message ?? "If an account uses this email, we've sent a reset link."))
+              .then((r) =>
+                setSent({
+                  message: r.message ?? "If an account uses this email, we've sent a reset link.",
+                  available: r.status !== "unavailable",
+                }),
+              )
               .catch((err: unknown) => setError(errorMessage(err)))
               .finally(() => setBusy(false));
           }}

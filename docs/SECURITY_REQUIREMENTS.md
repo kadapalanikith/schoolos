@@ -4,7 +4,7 @@ SchoolOS processes **children's personal data and academic records**. Security i
 
 Status legend: **Built** (implemented and tested) · **P2–P4** (required in that phase) · **Deferred** (planned for P1, moved; see HANDOFF) · **Policy** (organisational).
 
-_Updated for P1 (2026-12-14). Test references are files under `apps/api/tests/`._
+_Updated for the production-readiness audit (2026-12-15); findings are in [PHASE_M2_PRODUCTION_READINESS_REPORT.md](./PHASE_M2_PRODUCTION_READINESS_REPORT.md). Test references are files under `apps/api/tests/`._
 
 ## 1. Threat model summary
 
@@ -33,7 +33,7 @@ _Updated for P1 (2026-12-14). Test references are files under `apps/api/tests/`.
 
 - Passwords hashed with **Argon2id** (t=3, m=64 MiB, p=4); minimum **10** characters, maximum 128; rejected if on a built-in common-password list or made of fewer than 4 distinct characters. No composition rules. Hashes live in `user_credentials`, unreachable from any school transaction (TD-028). _Checking against a full breached-password corpus (k-anonymity API or offline list) is **required before production** (TD-022)._
 - Login, OTP, reset, activation and invitation endpoints are rate-limited per IP and per identifier (Redis, fixed windows, keys are keyed hashes). Errors are generic (no account enumeration): `test_auth_sessions.py`.
-- **MFA (TOTP) required for platform super admins and school admins.** Enrolment is forced at first sign-in; the TOTP secret is encrypted (AES-GCM, key derived from `SCHOOLOS_SECRET_KEY`); codes are single-use per time step (replay rejected).
+- **MFA (TOTP) required for platform super admins and school admins.** Enrolment is forced at first sign-in; the TOTP secret is encrypted (AES-GCM, key derived from `SCHOOLOS_SECRET_KEY`); codes are single-use per time step (replay rejected); 10 wrong codes per account in 15 minutes lock further attempts.
 - **Web:** opaque random session token in `__Host-schoolos_session` (`HttpOnly; Secure; SameSite=Lax; Path=/`); only its HMAC is stored. Unsafe methods need `X-CSRF-Token` equal to the readable `schoolos_csrf` cookie (an HMAC bound to the session) **and** an allowed `Origin`. Idle timeout 120 min, absolute 12 h.
 - **Mobile:** 15-minute bearer access token plus a **rotating** refresh token kept only in `expo-secure-store` (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`). Reusing an already-rotated refresh token revokes the session (theft detection). The client refreshes single-flight so legitimate concurrent requests cannot trigger that. Idle 30 days, absolute 90 days.
 - Sessions can be listed and revoked individually, or all at once; password change/reset revokes other sessions. Re-authentication: password change needs the current password; accepting an invitation as an existing user needs that user's password. _General step-up re-authentication (recent password/TOTP) for other sensitive actions — admin-started recovery, granting `school_admin`, platform approve/suspend — is **required before production**. P1 mitigations: MFA at sign-in for every admin, 120-minute idle / 12-hour absolute web sessions, full audit._
@@ -79,7 +79,9 @@ Every protected endpoint declares its permissions with `require(...)` (central r
 | Development credentials refused in production configuration | **Built and tested** |
 | OpenAPI and docs disabled in production | **Built** |
 | SQL only through SQLAlchemy parameter binding; raw SQL reviewed | Standard |
-| HTTPS everywhere, HSTS at the load balancer | P4 |
+| HSTS from the API (staging and production), web and marketing; production refuses plain-http URLs | **Built** |
+| Request size limits: 1 MiB, or 8 MiB for import preview | **Built and tested** |
+| HTTPS termination at the load balancer | P4 |
 | WAF and rate limiting at the edge | P4 |
 | Authenticated web app marked `noindex` | **Built** |
 
@@ -102,14 +104,14 @@ Uploads go directly to S3 via short-lived pre-signed URLs, with server-side vali
 
 ## 8. Audit trail
 
-Append-only `audit_events` (per school) and `platform_audit_events` with RLS, INSERT/SELECT-only grants **and** triggers that reject UPDATE/DELETE for every role including the owner (**built and tested**, `test_audit.py`). Failed sign-ins and denials are written in their own transaction so a rolled-back request cannot erase them. Entries carry outcome (`success`/`denied`/`failure`), actor role and request ID; metadata is filtered so passwords, codes and tokens can never be stored. It records who, what, when, from where (IP, request ID) and which entity, but never raw personal data. The audited actions are listed in USER_ROLES_AND_PERMISSIONS.md §5.
+Append-only `audit_events` (per school) and `platform_audit_events` with RLS, INSERT/SELECT-only grants **and** triggers that reject UPDATE/DELETE for every role including the owner (**built and tested**, `test_audit.py`). Requests refused for missing permission are recorded as `authz.denied`, at most once a minute per person and route. Failed sign-ins and denials are written in their own transaction so a rolled-back request cannot erase them. Entries carry outcome (`success`/`denied`/`failure`), actor role and request ID; metadata is filtered so passwords, codes and tokens can never be stored. It records who, what, when, from where (IP, request ID) and which entity, but never raw personal data. The audited actions are listed in USER_ROLES_AND_PERMISSIONS.md §5.
 
 ## 9. Privacy and DPDP Act 2023 alignment (Policy + P1–P3)
 
 > This is an engineering interpretation, not legal advice. A legal review is required before the pilot holds real data.
 
 - **Roles:** each school is the **Data Fiduciary**; SchoolOS acts as **Data Processor** under a written data processing agreement.
-- **Verifiable parental consent** for processing children's data: the `consents` table records purpose, timestamp, method and evidence; withdrawal is honoured.
+- **Verifiable parental consent** for processing children's data: **not built**. A consent record is required before real data. See [compliance/INDIA_DATA_PRIVACY_READINESS.md](./compliance/INDIA_DATA_PRIVACY_READINESS.md).
 - **No tracking, behavioural monitoring or targeted advertising** directed at children. No ad SDKs or third-party analytics in student or parent surfaces.
 - **Purpose limitation and data minimisation:** Aadhaar and other government identifiers are optional and collected only when a defined purpose requires them.
 - **Data principal rights:** access, correction and erasure requests are handled through the school, with tooling in P4.
@@ -130,7 +132,7 @@ JSON logs carry request IDs and **redact sensitive keys** (password, token, auth
 - `SCHOOLOS_SECRET_KEY` (≥ 32 characters, not the development placeholder) is required in production; all token hashes, OTP MACs, CSRF values and TOTP encryption keys are derived from it with HMAC-based key separation. Rotating it invalidates sessions and outstanding links.
 - No credentials in the repository. `.env*` files are gitignored; examples contain only development placeholders, which the API rejects in production.
 - Production secrets live in AWS Secrets Manager and are injected at runtime.
-- Lockfiles are committed (`pnpm-lock.yaml`, `uv.lock`); CI installs with frozen lockfiles; pnpm 11 supply-chain policy is on. `pnpm audit --audit-level high` and `pip-audit` run in CI (**built**, TD-031; not yet run on GitHub because nothing is pushed). Local run 2026-12-14: pip-audit 0 known vulnerabilities; pnpm 5 moderate, all transitive in mobile build tooling. Dependabot/Renovate: **required before production**.
+- Lockfiles are committed (`pnpm-lock.yaml`, `uv.lock`); CI installs with frozen lockfiles; pnpm 11 supply-chain policy is on. `pnpm audit --audit-level high` and `pip-audit` run in CI (**built**, TD-031; passing on GitHub since PR #2). Local run 2026-12-14: pip-audit 0 known vulnerabilities; pnpm 5 moderate, all transitive in mobile build tooling. Dependabot and CodeQL are configured; actions are pinned to release commits.
 - Containers run as a non-root user (**built** in `api.Dockerfile`).
 
 ## 13. Verification plan
