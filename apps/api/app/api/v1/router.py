@@ -1,16 +1,23 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    academic_settings,
     academics,
+    analytics,
+    assignments,
     attendance,
     auth,
     config,
     dashboard,
+    exams,
     health,
     leave,
+    marks,
+    notifications,
     people,
     platform,
     public,
+    report_cards,
     reports,
     school,
     students,
@@ -27,13 +34,20 @@ api_router.include_router(school.router)
 api_router.include_router(school.me_router)
 for module in (
     config,
+    academic_settings,
     academics,
+    analytics,
+    assignments,
     students,
     people,
     timetable,
     attendance,
     leave,
+    exams,
+    marks,
+    notifications,
     dashboard,
+    report_cards,
     reports,
 ):
     api_router.include_router(module.router)

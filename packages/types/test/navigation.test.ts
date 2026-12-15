@@ -42,11 +42,11 @@ test("workspace navigation is derived from granted permissions", () => {
   }
 });
 
-test("M2 mobile tabs per role fit the budget and keep Account", () => {
+test("mobile tabs per role fit the budget and keep Account", () => {
   const tabs = (role: keyof typeof ROLE_PERMISSIONS) => workspaceTabs(ROLE_PERMISSIONS[role]).map((t) => t.id);
-  assert.deepEqual(tabs("teacher"), ["home", "attendance", "timetable", "leave", "account"]);
-  assert.deepEqual(tabs("student"), ["home", "attendance", "timetable", "account"]);
-  assert.deepEqual(tabs("parent"), ["home", "attendance", "leave", "children", "account"]);
+  assert.deepEqual(tabs("teacher"), ["home", "attendance", "timetable", "assignments", "account"]);
+  assert.deepEqual(tabs("student"), ["home", "attendance", "timetable", "assignments", "account"]);
+  assert.deepEqual(tabs("parent"), ["home", "attendance", "assignments", "children", "account"]);
   assert.deepEqual(tabs("school_admin"), ["home", "attendance", "people", "account"]);
 });
 

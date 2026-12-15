@@ -89,6 +89,8 @@ Every protected endpoint declares its permissions with `require(...)` (central r
 
 > **M2 status:** student photos are stored in PostgreSQL (RLS), type-sniffed, ≤ 512 KB, with EXIF/XMP metadata stripped before storage and served `private, no-store` (TD-039). The S3 design below applies when object storage is introduced.
 
+> **M3 status:** assignment files follow the same approach (TD-047). **They aren't scanned for malware**; see [M3_SECURITY_REVIEW.md](./academics/M3_SECURITY_REVIEW.md) §3.
+
 Uploads go directly to S3 via short-lived pre-signed URLs, with server-side validation of content type, size limits and magic bytes. Objects are private with tenant-prefixed keys. Downloads use short-lived signed URLs after a permission check. Malware scanning runs before files are available. Image metadata (EXIF/GPS) is stripped. Student photos are **optional**.
 
 ## 7. QR attendance (P2)
@@ -120,6 +122,8 @@ Append-only `audit_events` (per school) and `platform_audit_events` with RLS, IN
 - **Data residency:** primary storage in AWS ap-south-1 (Mumbai).
 
 ## 10. Notifications
+
+> **M3 status:** in-app academic notices are built, without marks or student names. Email is off by default. Push and quiet hours aren't built.
 
 Notification content is minimised. Lock-screen pushes say "New update from <School>", not "<Child> was absent". Details are shown after unlocking the app. No marketing notifications. Quiet hours apply. SMS/WhatsApp providers are bound by data processing agreements. Phone numbers are never exposed to other parents.
 

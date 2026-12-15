@@ -426,7 +426,6 @@ export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
         href: "leave",
         icon: "plane",
         permission: ["leave.request.self", "leave.request.linked_children", "leave.approve", "leave.approve.assigned_classes"],
-        mobileTab: ["leave.request.self", "leave.request.linked_children"],
       },
       { id: "calendar", label: "Calendar", href: "calendar", icon: "calendar-days", permission: "calendar.read" },
       {
@@ -436,6 +435,36 @@ export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
         icon: "chart-column",
         permission: ["school.reports.read", "attendance.read.assigned_classes"],
       },
+    ],
+  },
+  {
+    label: "Academics",
+    items: [
+      {
+        id: "assignments",
+        label: "Assignments",
+        href: "assignments",
+        icon: "notebook-pen",
+        permission: ["assignments.manage.assigned", "assignments.read.school", "assignments.submit", "assignments.read.linked_children"],
+        mobileTab: ["assignments.manage.assigned", "assignments.submit", "assignments.read.linked_children"],
+      },
+      {
+        id: "exams",
+        label: "Exams",
+        href: "exams",
+        icon: "clipboard-list",
+        permission: ["exams.manage", "marks.enter", "marks.read.self", "marks.read.linked_children"],
+      },
+      { id: "marks", label: "Marks", href: "marks", icon: "pencil-line", permission: ["marks.enter", "marks.publish"] },
+      {
+        id: "report-cards",
+        label: "Report cards",
+        href: "report-cards",
+        icon: "graduation-cap",
+        permission: ["exams.manage", "marks.enter"],
+      },
+      { id: "results", label: "Results", href: "results", icon: "award", permission: ["marks.read.self", "marks.read.linked_children"] },
+      { id: "analytics", label: "Analytics", href: "analytics", icon: "trending-up", permission: ["exams.manage", "marks.enter"] },
     ],
   },
   {
@@ -466,6 +495,13 @@ export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
         icon: "sliders-horizontal",
         permission: "school.settings.manage",
       },
+      {
+        id: "academic-settings",
+        label: "Grading & exams setup",
+        href: "school/academic-settings",
+        icon: "ruler",
+        permission: "exams.manage",
+      },
       { id: "setup", label: "School profile", href: "school/setup", icon: "settings", permission: "school.settings.manage" },
       { id: "school-audit", label: "Audit log", href: "school/audit", icon: "scroll-text", permission: "school.audit.read" },
     ],
@@ -485,7 +521,10 @@ export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
   },
   {
     label: null,
-    items: [{ id: "account", label: "Account & security", href: "account", icon: "user-cog", permission: null, mobileTab: true }],
+    items: [
+      { id: "notices", label: "Notices", href: "notices", icon: "bell", permission: "notices.read" },
+      { id: "account", label: "Account & security", href: "account", icon: "user-cog", permission: null, mobileTab: true },
+    ],
   },
 ];
 

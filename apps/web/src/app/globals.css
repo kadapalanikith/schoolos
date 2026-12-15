@@ -1,3 +1,11 @@
 @import "tailwindcss";
 @import "@schoolos/ui/styles.css";
 @source "../../../../packages/ui/src";
+
+@layer base {
+  /* A grid item may shrink below its content, so a wide table scrolls inside its own box
+     instead of pushing the page sideways on a phone. */
+  :where(.grid) > * {
+    min-width: 0;
+  }
+}

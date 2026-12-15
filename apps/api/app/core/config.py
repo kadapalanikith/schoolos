@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     # flows fall back to one-time links shown to an authorised administrator.
     email_provider: Literal["development", "disabled"] = "development"
 
+    # Also email academic notices (new assignment, results, …) to people with an email address.
+    # Off by default: in-app notices always work without it.
+    academic_emails: bool = False
+
     @property
     def is_production(self) -> bool:
         return self.environment == "production"

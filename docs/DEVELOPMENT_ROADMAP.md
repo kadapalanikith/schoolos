@@ -6,8 +6,9 @@ Five phases. Each is a coherent, independently verifiable milestone with its own
 |---|---|---|
 | **P0** | Product foundation, research, branding, UX system, repository, marketing website foundation | **Complete, approved 2026-12-14** |
 | **P1** | Authentication, multi-tenancy, school onboarding, authorization, user management | **Complete, merged to `main` (PR #1, `8baee5f`)** |
-| **P2 / M2** | Students, teachers, parents, attendance (manual + QR), academic years, classes, subjects, timetable, leave, dashboards, reports | **Complete, merged to `main` (PR #2, `39a5df8`)**; readiness audit in PHASE_M2_PRODUCTION_READINESS_REPORT.md |
-| **P3 / M3** | Examinations, marks, report cards, fees, portals, notifications (+ M2 carry-overs below) | Planned, not started |
+| **P2 / M2** | Students, teachers, parents, attendance (manual + QR), academic years, classes, subjects, timetable, leave, dashboards, reports | **Complete, merged to `main` (PR #2, `39a5df8`)**; readiness audit merged in PR #3 (`4db8369`) |
+| **P3 / M3** | Assignments, examinations, marks, grading, report cards, academic analytics, notices, background worker | **Complete on `feat/m3-academic-experience`, not merged** ([report](./PHASE_M3_COMPLETION_REPORT.md)) |
+| **Next** | Fees, announcements, push, languages and the carry-overs below | Planned, not started; to be ordered by the project owner |
 | **P4** | Analytics, reports, security hardening, E2E testing, deployment, production readiness | Planned |
 
 ## P1: Accounts and schools
@@ -32,14 +33,23 @@ Five phases. Each is a coherent, independently verifiable milestone with its own
 - QR attendance per SECURITY_REQUIREMENTS §7. Mobile offline queue with idempotency keys.
 - Today screens for teacher, school admin, parent and student. Background worker (library ADR).
 
-## P3 / M3: Results, fees, communication
+## P3 / M3: The academic experience — implemented
 
-- **Carried over from M2:** background worker (TD-013), absence notifications to parents, auto-close of registers, mobile offline queue for registers, guardian consent capture, first physical-device test pass for the mobile app (QR scanning).
+The M3 brief covered academics only, so the fee and communication items planned for P3 moved to the list below.
 
-- Exams, grading schemes, marks grid, publish workflow, PDF report cards.
-- Fee structures, dues, concessions, receipts; payment gateway evaluation.
-- Notices with audiences and acknowledgements, push notifications, SMS/WhatsApp adapter.
-- Parent and student portals complete. i18n framework with Telugu.
+- Assignments from creation to feedback, with files, deadlines and resubmission.
+- Examinations, clash-free timetables, marks with approval, configurable grading, versioned results.
+- Report cards with remarks, review, print and PDF. Analytics from published results.
+- In-app notices, due-date reminders and the background worker (TD-046).
+- Teacher, student and parent flows on the mobile app. Not yet run on a phone.
+
+## Next: planned after M3, not started
+
+- **Fees:** structures, dues, concessions, receipts; payment gateway evaluation.
+- **Communication:** announcements with audiences and acknowledgement, push notifications, WhatsApp evaluation, SMS templates.
+- **Languages:** i18n framework with Telugu. Report card PDFs already print Indian scripts.
+- **Carried over from M2:** absence notices to parents and automatic closing of registers (the worker now exists), a mobile offline queue for registers, guardian consent capture, and the first test on a physical phone.
+- **From M3:** malware scanning and object storage for files, retention periods for academic records.
 
 ## P4: Production readiness
 

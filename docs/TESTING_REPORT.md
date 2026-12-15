@@ -2,6 +2,38 @@
 
 **Rule:** a check is reported as passing only if it actually ran and passed in the stated session. Mocked or simulated components are labelled as such.
 
+# M3 (academic experience) {#m3}
+
+**Date:** 2026-12-16 · **Branch:** `feat/m3-academic-experience` · **Migration head:** `0006` · **Machine:** Windows 11, PostgreSQL 17, Redis 7 · invented records only
+
+| Check | Result |
+|---|---|
+| API suite on a fresh database, as the runtime role `schoolos_app` | ✅ 297 passed (59 new) |
+| ruff, mypy strict (85 files), ESLint, Prettier, TypeScript | ✅ |
+| JS unit tests | ✅ 82 passed |
+| Web and marketing production builds | ✅ |
+| Browser flows in Chrome, production web build | ✅ P1 20/20 · M2 31/31 · M3 20/20 |
+| Migration 0006 up, down and up; also as a non-superuser owner | ✅ |
+| Development database 0005 → 0006 | ✅ backup restored first; all 41,607 rows kept |
+| API Docker image: `run-worker` command, fonts, PDF module | ✅ |
+| expo-doctor, Android and iOS bundles | ✅ 20/20, both built · **not run on a device or emulator** |
+| pip-audit / pnpm audit | ✅ none known / 5 moderate, 0 high or critical |
+| GitHub CI, CodeQL | ❔ not run: the branch isn't pushed |
+
+| Tests | Cover |
+|---|---|
+| `test_m3_assignments.py` | Creation to feedback, access by role, deadlines on the server clock, file checks, photo location removed, school time zone |
+| `test_m3_exams.py` | Clashes by API and database, two administrators at once, changes after publication, generated timetables |
+| `test_m3_grading.py` | Grade limits, rounding, absent, exempt, missing, pass rules, ranks, weights |
+| `test_m3_results.py` | Marks to published results, corrections, withdrawal, concurrent saves, database refusals, report cards |
+| `test_m3_isolation_jobs_analytics.py` | Two schools, RLS on every table, notices, retries, worker takeover, analytics, agenda |
+| `test_m3_mobile_sessions.py` | The mobile app's paths over bearer sessions, including sign-out |
+| `tests/e2e/m3-flow.mjs` | The whole year in a browser: setup, exam, marks, approval, results, assignment, report card, PDF, correction, analytics, another school, accessibility, 360 px |
+
+**Not covered:** the mobile interface, a real email provider, load at realistic volumes, a manual screen-reader review, and an independent penetration test.
+
+Run the browser flow with `pnpm e2e:m3` while the API, web and marketing are running. The flow runs the worker itself.
+
 # Production readiness: final verification
 
 **Date:** 2026-12-15 · **Branch:** `feat/m2-production-readiness` · **Migration head:** `0005`

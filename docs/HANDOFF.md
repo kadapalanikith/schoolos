@@ -1,9 +1,19 @@
-# M2 Handoff
+# Handoff
 
-**Phase:** M2 / P2 (school operations) · **Date:** 2026-12-15 · **State:** M2 **merged** to `main` (`39a5df8`, [PR #2](https://github.com/kadapalanikith/SchoolOS/pull/2)); production-readiness audit in [PR #3](https://github.com/kadapalanikith/schoolos/pull/3) (draft, from `feat/m2-production-readiness`, audit commit `9ed2d3e`). **M3 has not been started.**
-**Verdict:** not safe for real student data yet. The reasons and the required steps are in [PHASE_M2_PRODUCTION_READINESS_REPORT.md](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9.
+**Date:** 2026-12-16 · **Branch:** `feat/m3-academic-experience` · **Migration head:** `0006`
+**State:** P1, M2 and the readiness audit are merged to `main` (`4db8369`). M3 is complete on its branch, in one commit, and not merged. **M4 has not been started.**
+**Verdict:** not safe for real student data yet. See the [readiness report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9 and the [M3 security review](./academics/M3_SECURITY_REVIEW.md) §3.
 
-Full report: [PHASE_M2_COMPLETION_REPORT.md](./PHASE_M2_COMPLETION_REPORT.md) · status: [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) · evidence: [TESTING_REPORT.md](./TESTING_REPORT.md#m2) · architecture: [architecture/M2_SCHOOL_OPERATIONS.md](./architecture/M2_SCHOOL_OPERATIONS.md) · API: [API_M2.md](./API_M2.md) · import: [guides/STUDENT_IMPORT_GUIDE.md](./guides/STUDENT_IMPORT_GUIDE.md) · QR: [security/ATTENDANCE_QR_SECURITY.md](./security/ATTENDANCE_QR_SECURITY.md) · decisions TD-033–041.
+**M3:** [report](./PHASE_M3_COMPLETION_REPORT.md) · [architecture and workflows](./architecture/M3_ACADEMIC_EXPERIENCE.md) · [API](./API_M3.md) · [grading rules](./academics/GRADING_AND_REPORT_CARDS.md) · [security review](./academics/M3_SECURITY_REVIEW.md) · decisions TD-046–055
+**M2:** [report](./PHASE_M2_COMPLETION_REPORT.md) · [architecture](./architecture/M2_SCHOOL_OPERATIONS.md) · [API](./API_M2.md) · [import guide](./guides/STUDENT_IMPORT_GUIDE.md) · [QR security](./security/ATTENDANCE_QR_SECURITY.md) · decisions TD-033–041
+**Both:** [status](./IMPLEMENTATION_STATUS.md) · [test evidence](./TESTING_REPORT.md)
+
+## M3 in short
+
+- Teachers set assignments, students hand them in, teachers give feedback, and parents follow progress.
+- Administrators plan exams without clashes. Teachers enter marks, administrators approve and publish.
+- Each school sets its own grades and pass rules. Report cards come from published results and never change.
+- **Run the worker.** Notices and reminders wait in the database until `python -m app.cli run-worker` is running.
 
 ## 1. What M2 delivers
 
@@ -21,7 +31,7 @@ Full report: [PHASE_M2_COMPLETION_REPORT.md](./PHASE_M2_COMPLETION_REPORT.md) ·
 - **Reports:** 10 reports, printable and as CSV (formula-safe, audited).
 - **Clients:** every flow on web; on mobile, the teacher register and QR display, the student scanner (`expo-camera`), attendance, timetable and leave for each role, and role dashboards.
 
-## 2. Notable decisions and fixes this phase
+## 2. Notable M2 decisions and fixes
 
 1. **Exclusive enrollment end dates** (TD-034). E2E found a same-day section move double-listing a student. This is now fixed and has a regression test.
 2. **Photo metadata stripping** (TD-039). Phone photos can carry GPS. EXIF, XMP and text metadata are removed before storage, without an image library.
@@ -36,8 +46,9 @@ pnpm install
 docker compose -f infrastructure/docker/docker-compose.yml up -d --wait     # Postgres :5442, Redis :6389
 
 cd apps/api && cp .env.example .env
-uv run --no-sync python -m alembic upgrade head                            # → 0005
+uv run --no-sync python -m alembic upgrade head                            # → 0006
 uv run --no-sync python -m uvicorn app.main:app --reload --port 8000
+uv run --no-sync python -m app.cli run-worker                              # notices and reminders, in its own terminal
 uv run --no-sync python -m app.cli create-platform-admin --email you@example.com --name "Your Name"   # prints a one-time activation link
 cd ../..
 pnpm dev:marketing        # http://localhost:3100  (/register)
@@ -52,10 +63,10 @@ cd apps/api
 export SCHOOLOS_DATABASE_URL=postgresql+asyncpg://schoolos_app:schoolos_app_dev@localhost:5442/schoolos
 export SCHOOLOS_MIGRATION_DATABASE_URL=postgresql+asyncpg://schoolos:schoolos_dev@localhost:5442/schoolos
 export SCHOOLOS_REDIS_URL=redis://localhost:6389/15
-uv run --no-sync python -m pytest -q          # 238 tests; without the exports, DB tests fail/skip
+uv run --no-sync python -m pytest -q          # 297 tests; without the exports, DB tests fail/skip
 cd ../.. && pnpm lint && pnpm typecheck && pnpm test
 # E2E: API + web + marketing running; SCHOOLOS_SECRET_KEY must equal the API's key
-pnpm e2e        # P1 (20 steps) then M2 (31 steps); `pnpm e2e:m2` runs M2 only
+pnpm e2e        # P1 (20 steps), M2 (31), M3 (20); `pnpm e2e:m2` or `pnpm e2e:m3` runs one
 ```
 
 ### Local environment notes
@@ -64,7 +75,7 @@ pnpm e2e        # P1 (20 steps) then M2 (31 steps); `pnpm e2e:m2` runs M2 only
 - **Docker Desktop** is installed per-user (`%LOCALAPPDATA%\Programs\DockerDesktop`) and must be started before the compose services.
 - Ports: 3100 marketing, 3200 web, 8000 API, 5442 Postgres, 6389 Redis.
 
-## 4. Environment variables (P1; M2 adds none — every M2 rule is a per-school setting)
+## 4. Environment variables
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -81,6 +92,7 @@ pnpm e2e        # P1 (20 steps) then M2 (31 steps); `pnpm e2e:m2` runs M2 only
 | `SCHOOLOS_SMS_ALLOWED_COUNTRY_CODES` | `["91"]` | **new (0003 session)** spend guard |
 | `SCHOOLOS_SMS_HOURLY_BUDGET` / `SCHOOLOS_SMS_DAILY_BUDGET` | 500 / 3000 | **new** global SMS caps |
 | `SCHOOLOS_EMAIL_PROVIDER` | `development` | `development` refused in production; `disabled` shows one-time links to admins |
+| `SCHOOLOS_ACADEMIC_EMAILS` | `false` | M3: also email academic notices. Needs an email provider and the worker |
 | Web/marketing `SCHOOLOS_API_URL` | `http://127.0.0.1:8000` | target of the same-origin `/api/v1` rewrite |
 | E2E: `E2E_API_URL`, `E2E_WEB_URL`, `E2E_MARKETING_URL`, `E2E_SHOTS_DIR`, `E2E_BROWSER_CHANNEL`, `E2E_HEADED` | | test runner only |
 
@@ -88,15 +100,15 @@ pnpm e2e        # P1 (20 steps) then M2 (31 steps); `pnpm e2e:m2` runs M2 only
 
 1. **Mobile not run on a device or emulator.** Camera permission, QR scanning and every mobile screen are verified only by typecheck and the Android bundle.
 2. **Production SMS is not verified** (P1, unchanged). Only the development outbox and a mocked MSG91 transport were used.
-3. **No background worker or scheduler**, so `python -m app.cli purge-expired` must be scheduled daily by the host, and there are no absence notifications to parents and no scheduled jobs (for example, auto-closing registers at day end).
+3. **The worker must be kept running by the host**, and `python -m app.cli purge-expired` must be scheduled daily. Absence notices to parents and automatic closing of registers aren't built.
 4. **No mobile offline queue.** The teacher register needs a connection, and failures are reported rather than queued.
 5. **QR residual risks** (TD-037): a borrowed phone and live relay within one window. Device binding and proximity checks are not built.
-6. **Photos are stored in PostgreSQL** (TD-039). Move them to object storage before scale.
-7. **Not built:** guardian consent capture (roadmap P2 bullet); deferred to M3/P4 with the DPDP review.
+6. **Photos and assignment files are stored in PostgreSQL** (TD-039, TD-047), and files aren't scanned for malware.
+7. **Not built:** guardian consent capture (roadmap P2 bullet); deferred until the DPDP review.
 8. **11 audit findings remain open** (4 medium, 6 low, 1 informational): readiness report §4. `main` is now protected (§10): changes need a pull request and three passing checks, for administrators too.
 9. 5 moderate `pnpm audit` findings in mobile build tooling, unchanged from `main`.
 10. **Still before production (from P1):** a nonce-based CSP, the breached-password check, step-up re-authentication, the production email provider and the privacy legal review.
 
 ## Next step
 
-Review [PR #3](https://github.com/kadapalanikith/schoolos/pull/3), mark it ready and merge it once its checks pass. Then work through the readiness report §9. M3 starts only when requested.
+Review M3, then push the branch and open a pull request into `main`. The three required checks must pass before it can merge. After that, work through the readiness report §9. M4 starts only when requested.

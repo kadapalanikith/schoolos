@@ -1,3 +1,4 @@
+import { workspaceNavigation, workspaceTabs } from "@schoolos/types";
 import type { Href } from "expo-router";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -51,12 +52,66 @@ export default function WorkspaceHome() {
       ) : ctx.role === "school_admin" ? (
         <AdminHome go={(h) => router.push(h)} />
       ) : null}
+      {setupPending || ctx.kind === "platform" ? null : <More go={(h) => router.push(h)} />}
       {multiple ? <Button label="Switch workspace" variant="secondary" onPress={() => router.push("/select-workspace")} /> : null}
     </Screen>
   );
 }
 
 type Go = { go: (href: Href) => void };
+
+/** Pages of the app that have no tab of their own for this person. */
+const MORE = ["notices", "exams", "marks", "results", "timetable", "leave"];
+
+function More({ go }: Go) {
+  const { permissions } = useSession();
+  const { can } = useAuth();
+  const notices = useAsync(() => (can("notices.read") ? api.notices.list({ limit: 1 }) : Promise.resolve(null)), []);
+  const tabs = workspaceTabs(permissions).map((t) => t.id);
+  // Administrators run exams, marks and results from the web workspace.
+  const skip = can("exams.manage") ? ["exams", "marks", "results"] : [];
+  const items = workspaceNavigation(permissions)
+    .flatMap((g) => g.items)
+    .filter((i) => MORE.includes(i.id) && !tabs.includes(i.id) && !skip.includes(i.id))
+    .sort((a, b) => MORE.indexOf(a.id) - MORE.indexOf(b.id));
+  if (!items.length) return null;
+  return (
+    <View style={styles.actions}>
+      {items.map((i) => (
+        <Button
+          key={i.id}
+          label={i.id === "notices" && notices.data?.unread ? `${i.label} (${notices.data.unread} new)` : i.label}
+          variant="secondary"
+          onPress={() => go(`/app/${i.href}` as Href)}
+        />
+      ))}
+    </View>
+  );
+}
+
+/** What is due next for this student, from the same records the web agenda uses. */
+function ComingUp({ studentId, title = "Coming up" }: { studentId?: string; title?: string }) {
+  const state = useAsync(() => api.notices.agenda({ student_id: studentId }), [studentId]);
+  return (
+    <Card>
+      <Text variant="heading">{title}</Text>
+      <AsyncView state={state}>
+        {(list) =>
+          list.length === 0 ? (
+            <Text muted>Nothing in the next 30 days.</Text>
+          ) : (
+            list.slice(0, 6).map((i, n) => (
+              <Text key={n}>
+                {formatDay(i.starts_on)}
+                {i.starts_at ? `, ${hhmm(i.starts_at)}` : ""} · {i.title}
+              </Text>
+            ))
+          )
+        }
+      </AsyncView>
+    </Card>
+  );
+}
 
 function ClosedNotice({ isWorkingDay, closure }: { isWorkingDay: boolean; closure: string | null }) {
   return isWorkingDay ? null : <Notice title="School is closed today">{closure ?? "Not a working day."}</Notice>;
@@ -157,6 +212,7 @@ function StudentHome({ go }: Go) {
               ))
             )}
           </Card>
+          <ComingUp />
         </>
       )}
     </AsyncView>
@@ -193,7 +249,10 @@ function ParentHome({ go }: Go) {
                 <View style={styles.actions}>
                   <Button label="Attendance" variant="secondary" onPress={() => go(`/app/attendance?student=${c.student_id}` as Href)} />
                   <Button label="Request leave" variant="secondary" onPress={() => go(`/app/leave?student=${c.student_id}` as Href)} />
+                  <Button label="Assignments" variant="secondary" onPress={() => go(`/app/assignments?student=${c.student_id}` as Href)} />
+                  <Button label="Results" variant="secondary" onPress={() => go(`/app/results?student=${c.student_id}` as Href)} />
                 </View>
+                <ComingUp studentId={c.student_id} title={`Coming up for ${c.full_name}`} />
               </Card>
             ))
           )}

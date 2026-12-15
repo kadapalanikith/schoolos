@@ -4,7 +4,9 @@ import { errorMessage, fieldErrors } from "@schoolos/api-client";
 import type { CalendarEventCreate, CalendarKind } from "@schoolos/types";
 import { Badge, Button, Callout, Card, CardContent, CardHeader, CardTitle, EmptyState, Field, Input, Textarea } from "@schoolos/ui";
 import { CalendarDays } from "lucide-react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { Agenda } from "@/components/academics/agenda";
+import { ForChild } from "@/components/academics/common";
 import { ConfirmAction, Select, formatRange, useSchoolContext } from "@/components/ops/common";
 import { PageHeader } from "@/components/workspace/page-header";
 import { LoadError, LoadingRows, RequirePermission } from "@/components/workspace/states";
@@ -38,6 +40,17 @@ export default function CalendarPage() {
               cancelled
             </label>
           ) : null}
+          {can("marks.read.linked_children") ? (
+            <Suspense fallback={<LoadingRows rows={2} />}>
+              <div>
+                <ForChild>
+                  {(c) => <Agenda studentId={c.student_id} title={`${c.full_name}: assignments and exams`} academicOnly />}
+                </ForChild>
+              </div>
+            </Suspense>
+          ) : (
+            <Agenda title={can("exams.manage") ? "Exam papers" : "Your assignments and exams"} academicOnly />
+          )}
           {error ? <LoadError error={error} onRetry={reload} /> : null}
           {loading && !data ? <LoadingRows /> : null}
           {data && data.length === 0 ? (

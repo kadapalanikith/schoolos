@@ -18,6 +18,9 @@ dependencies = [
   "pyotp>=2.12.5",
   "httpx>=0.29.0",
   "tzdata>=2025.2",
+  "fpdf2>=2.8.4",
+  "uharfbuzz>=0.50",
+  "pillow>=12.0",
 ]
 
 [dependency-groups]
@@ -34,7 +37,7 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-per-file-ignores = { "tests/*" = ["E501", "S105", "S106", "S608"], "alembic/versions/*" = ["E501", "S608"] }
+per-file-ignores = { "tests/*" = ["E501", "S105", "S106", "S107", "S608"], "alembic/versions/*" = ["E501", "S608"] }
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "SIM", "RUF"]
 ignore = ["S101"]
 

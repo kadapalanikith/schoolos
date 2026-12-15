@@ -68,8 +68,8 @@ Lightweight ADR log. Each entry records context, decision, alternatives and cons
 **Decision:** The venv is created with `python -m venv` (signed launcher). SQLAlchemy is reinstalled as pure Python (`DISABLE_SQLALCHEMY_CEXT=1 uv pip install --reinstall --no-binary sqlalchemy "sqlalchemy[asyncio]"`). Tools are invoked via `uv run --no-sync python -m <tool>`. CI and Docker are unaffected and use normal wheels. Documented in HANDOFF.md.
 
 ## TD-013: Background jobs library deferred to P2
-**Status:** Open
-**Decision:** Redis is provisioned and health-checked now; the worker library (Celery, Dramatiq, arq, SAQ) will be chosen in P2 against requirements: async compatibility, retries, idempotency, scheduling, operational maturity, SQS option.
+**Status:** Closed by TD-046 (M3)
+**Decision:** no library was needed. Jobs are kept in PostgreSQL and run by a small worker from the same codebase.
 
 ## TD-014: Deterministic, code-generated brand assets
 **Status:** Accepted (P0)
@@ -285,3 +285,46 @@ This partly closes the P1 gap "OpenAPI → generated TS client" for M2's surface
 ## TD-045: CI actions are pinned to commits
 **Status:** Accepted (production readiness)
 **Decision:** every action is pinned to the commit of an official release, with the version in a comment. Dependabot proposes updates. CodeQL runs in its own workflow, so the three required check names stay the same.
+
+## TD-046: Background jobs use a PostgreSQL outbox
+**Status:** Accepted (M3); closes TD-013
+**Decision:** a job is written in the same transaction as the change it belongs to. `python -m app.cli run-worker` claims jobs with `SKIP LOCKED`, retries five times with growing delays, then leaves them visible as failed.
+**Why:** a notice can't exist for a change that was rolled back, and no extra service or library is needed at this scale. A queue service can replace it behind `enqueue` later.
+
+## TD-047: Assignment files stay in PostgreSQL for now
+**Status:** Accepted (M3)
+**Decision:** files are at most 5 MB, typed from their bytes, cleaned of image metadata, and only ever sent as downloads. There is no malware scanner.
+**Why:** row-level security and backups cover them without new infrastructure. Object storage and scanning are needed before scale (TD-039).
+
+## TD-048: Nobody both enters and approves marks
+**Status:** Accepted (M3)
+**Decision:** only the assigned teacher enters marks; administrators approve, reopen and publish, but can't enter. A school can turn approval off. Publication is always a separate step.
+
+## TD-049: Results and report cards are snapshots
+**Status:** Accepted (M3)
+**Decision:** publishing stores every figure and the rules behind it. A correction is a new version with a reason. Families see the earlier version until the new one is published or the school withdraws it.
+**Why:** a card given to a family must match the record years later. Database triggers enforce it.
+
+## TD-050: No grading policy is built in
+**Status:** Accepted (M3)
+**Decision:** grades, pass rules, absence handling and ranks are set by each school. Without a scheme no grade is shown, and ranks are off until turned on. An undecidable result is left blank.
+
+## TD-051: One owner for each academic scope
+**Status:** Accepted (M3)
+**Decision:** a teacher's access follows active teaching assignments (section and subject). The class teacher also sees the section's published results and writes report card remarks. Administrators read assignments but don't set or mark them.
+
+## TD-052: Parents see progress, not the child's work
+**Status:** Accepted (M3)
+**Decision:** a parent sees status, and feedback and marks if the teacher allows it. Answers and files stay between student and teacher.
+
+## TD-053: The agenda is computed, never copied
+**Status:** Accepted (M3)
+**Decision:** the calendar shows assignments and papers from their own records on each request.
+
+## TD-054: Academic notices don't use SMS
+**Status:** Accepted (M3)
+**Decision:** notices are in the app, with optional email. Each SMS type needs its own approved DLT template and costs money. Notices never contain marks or student names.
+
+## TD-055: PDFs are drawn on request from the stored card
+**Status:** Accepted (M3)
+**Decision:** fpdf2 with bundled Noto fonts and HarfBuzz shaping. Output is repeatable byte for byte, so files aren't stored. Opened documents are cleared from the phone on sign-out.
