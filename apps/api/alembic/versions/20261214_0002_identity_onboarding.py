@@ -445,11 +445,20 @@ def upgrade() -> None:
     # platform role. Returns a boolean only; runs with the platform scope internally.
     _sql(
         """
+        -- The scope is set and restored in the body: a "SET app.scope" clause on the function
+        -- would need a superuser, which a managed PostgreSQL service doesn't provide.
         CREATE OR REPLACE FUNCTION app.user_is_exclusive_to_school(p_user uuid, p_school uuid) RETURNS boolean
-        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public SET app.scope = 'platform' AS $$
+        LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+        DECLARE
+          previous text := current_setting('app.scope', true);
+          result boolean;
+        BEGIN
+          PERFORM set_config('app.scope', 'platform', true);
           SELECT NOT EXISTS (SELECT 1 FROM memberships WHERE user_id = p_user AND school_id <> p_school)
-             AND NOT EXISTS (SELECT 1 FROM platform_role_assignments WHERE user_id = p_user)
-        $$;
+             AND NOT EXISTS (SELECT 1 FROM platform_role_assignments WHERE user_id = p_user) INTO result;
+          PERFORM set_config('app.scope', COALESCE(previous, ''), true);
+          RETURN result;
+        END $$;
         REVOKE ALL ON FUNCTION app.user_is_exclusive_to_school(uuid, uuid) FROM PUBLIC;
         """
     )

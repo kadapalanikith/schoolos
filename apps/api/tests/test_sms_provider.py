@@ -5,6 +5,7 @@ import logging
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from pydantic import SecretStr, ValidationError
 
 from app.core.config import Settings
@@ -151,10 +152,12 @@ def test_production_refuses_development_sms_and_weak_secrets() -> None:
     prod = {
         "_env_file": None,
         "environment": "production",
-        "database_url": "postgresql+asyncpg://app:strong@db:5432/schoolos",
-        "migration_database_url": "postgresql+asyncpg://owner:strong@db:5432/schoolos",
+        "database_url": "postgresql+asyncpg://app:strong@db:5432/schoolos?ssl=require",
+        "migration_database_url": "postgresql+asyncpg://owner:strong@db:5432/schoolos?ssl=require",
         "secret_key": SecretStr("x" * 48),
         "email_provider": "disabled",
+        "redis_url": "rediss://:pw@cache:6379/0",
+        "web_app_url": "https://app.example.org",
     }
     with pytest.raises(ValidationError, match="development SMS provider"):
         Settings(**prod)  # type: ignore[arg-type]
@@ -186,19 +189,28 @@ def test_dev_outbox_routes_absent_in_production(monkeypatch) -> None:  # type: i
     from app.core import config
 
     monkeypatch.setenv("SCHOOLOS_ENVIRONMENT", "production")
-    monkeypatch.setenv("SCHOOLOS_DATABASE_URL", "postgresql+asyncpg://app:strong@db:5432/schoolos")
     monkeypatch.setenv(
-        "SCHOOLOS_MIGRATION_DATABASE_URL", "postgresql+asyncpg://owner:strong@db:5432/schoolos"
+        "SCHOOLOS_DATABASE_URL", "postgresql+asyncpg://app:strong@db:5432/schoolos?ssl=require"
+    )
+    monkeypatch.setenv(
+        "SCHOOLOS_MIGRATION_DATABASE_URL",
+        "postgresql+asyncpg://owner:strong@db:5432/schoolos?ssl=require",
     )
     monkeypatch.setenv("SCHOOLOS_SECRET_KEY", "y" * 48)
     monkeypatch.setenv("SCHOOLOS_SMS_PROVIDER", "msg91")
     monkeypatch.setenv("SCHOOLOS_MSG91_AUTH_KEY", "k")
     monkeypatch.setenv("SCHOOLOS_MSG91_TEMPLATES", '{"parent_login_otp": "t"}')
     monkeypatch.setenv("SCHOOLOS_EMAIL_PROVIDER", "disabled")
+    monkeypatch.setenv("SCHOOLOS_CORS_ORIGINS", "[]")
+    monkeypatch.setenv("SCHOOLOS_REDIS_URL", "rediss://:pw@cache:6379/0")
+    monkeypatch.setenv("SCHOOLOS_WEB_APP_URL", "https://app.example.org")
     config.get_settings.cache_clear()
     try:
         reloaded = importlib.reload(router_module)
-        paths = {getattr(r, "path", "") for r in reloaded.api_router.routes}
+        production = FastAPI()
+        production.include_router(reloaded.api_router)
+        paths = production.openapi()["paths"]
+        assert "/api/v1/auth/login" in paths  # guards against checking an empty table
         assert not any("/dev/" in p for p in paths)
     finally:
         monkeypatch.undo()

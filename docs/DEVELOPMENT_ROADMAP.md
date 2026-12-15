@@ -6,7 +6,7 @@ Five phases. Each is a coherent, independently verifiable milestone with its own
 |---|---|---|
 | **P0** | Product foundation, research, branding, UX system, repository, marketing website foundation | **Complete, approved 2026-12-14** |
 | **P1** | Authentication, multi-tenancy, school onboarding, authorization, user management | **Complete, merged to `main` (PR #1, `8baee5f`)** |
-| **P2 / M2** | Students, teachers, parents, attendance (manual + QR), academic years, classes, subjects, timetable, leave, dashboards, reports | **Implemented, awaiting review** (see PHASE_M2_COMPLETION_REPORT.md) |
+| **P2 / M2** | Students, teachers, parents, attendance (manual + QR), academic years, classes, subjects, timetable, leave, dashboards, reports | **Complete, merged to `main` (PR #2, `39a5df8`)**; readiness audit in PHASE_M2_PRODUCTION_READINESS_REPORT.md |
 | **P3 / M3** | Examinations, marks, report cards, fees, portals, notifications (+ M2 carry-overs below) | Planned, not started |
 | **P4** | Analytics, reports, security hardening, E2E testing, deployment, production readiness | Planned |
 

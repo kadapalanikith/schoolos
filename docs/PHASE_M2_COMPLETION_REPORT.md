@@ -1,7 +1,8 @@
 # Phase M2 completion report: complete school operations
 
 **Date:** 2026-12-15 · **Branch:** `feat/m2-school-operations` (from `main` at `8baee5f`) · **Migration head:** `0004`
-**State:** implemented and verified locally, in one milestone commit. **Not pushed; `main` unchanged; M3 not started.**
+**State:** merged to `main` as `39a5df8` ([PR #2](https://github.com/kadapalanikith/SchoolOS/pull/2), 2026-12-14T19:52:49Z). CI passed on the PR and on `main` (runs 49377883638 and 49377919742). M3 not started.
+**Later audit:** [PHASE_M2_PRODUCTION_READINESS_REPORT.md](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) found and fixed defects in this milestone, and lists what is still needed before a pilot. The figures below are those of the original milestone.
 
 ## 1. Executive summary
 
@@ -35,7 +36,7 @@ attendance, leave, role dashboards and reports. The work spans the API, web and 
 - **Commit:** one milestone commit on `feat/m2-school-operations`: `feat: complete M2 school operations`.
 - **Size:** 107 files changed versus `main`.
 - **Working tree:** clean after the commit.
-- **Push:** nothing pushed or merged; no force-push or history rewrite.
+- **Push:** pushed and merged through PR #2; no force-push or history rewrite.
 
 ## 4. Architecture
 
@@ -136,7 +137,7 @@ The full table is in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
 
 **Mocked:** production SMS (the P1 MSG91 adapter against a mocked transport). M2 adds no external providers.
 
-**Unverified:** mobile camera permission flows and QR scanning on real hardware; CI on GitHub (nothing pushed).
+**Unverified:** mobile camera permission flows and QR scanning on real hardware. (CI has since passed on GitHub: runs 49377883638 and 49377919742.)
 
 **Deferred, with reasons:**
 - **Background worker, absence notifications and auto-closing registers.** These need the worker decision (TD-013) and a notification channel.
@@ -202,6 +203,6 @@ It does this entirely through the UI, and every rule is a `school_settings` valu
 
 ## 15. Next steps
 
-1. Review this branch. On approval: push, let CI run (including the dependency audit), open the PR and merge.
+1. Done: merged through PR #2. Next: the production-readiness PR.
 2. Run the mobile app on an Android device: sign-in, teacher register, QR display and scan, and the camera permission flows.
 3. **M3** (only when requested): exams and report cards, fees, notices and notifications, plus the M2 carry-overs (worker, absence notifications, offline queue, consent).

@@ -11,7 +11,7 @@ Every query also runs inside a tenant transaction, so RLS confines it to the sch
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import exists, or_, select, text
@@ -52,6 +52,26 @@ async def school_now(db: AsyncSession, school_id: uuid.UUID) -> datetime:
 
 async def school_today(db: AsyncSession, school_id: uuid.UUID) -> date:
     return (await school_now(db, school_id)).date()
+
+
+MAX_RANGE_DAYS = 400
+
+
+def date_range(
+    start: date | None, end: date | None, today: date, default_days: int = 30
+) -> tuple[date, date]:
+    """Validated reporting range. Years outside 1900-2200 can't be real school dates and
+    would overflow date arithmetic."""
+    for d in (start, end):
+        if d is not None and not 1900 <= d.year <= 2200:
+            raise AppError("invalid_range", "Enter a real date.", 422)
+    last = end or today
+    first = start or last - timedelta(days=default_days)
+    if first > last:
+        raise AppError("invalid_range", "The start date must be before the end date.", 422)
+    if (last - first).days > MAX_RANGE_DAYS:
+        raise AppError("range_too_long", f"Choose a range of at most {MAX_RANGE_DAYS} days.", 422)
+    return first, last
 
 
 # ---- settings / academic year ------------------------------------------------------------------

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.attendance import build_student_attendance, roster_students, session_outs
+from app.api.v1.attendance import build_student_attendance, roster_counts, session_outs
 from app.api.v1.config import closure_on, upcoming_events, year_out
 from app.api.v1.leave import leave_outs
 from app.api.v1.school import tenant
@@ -118,8 +118,9 @@ async def admin_dashboard(
         for o in outs:
             for f in ("marked", "present", "absent", "late", "excused"):
                 setattr(totals, f, getattr(totals, f) + getattr(o.counts, f))
-        for info in infos.values():
-            totals.total += len(await roster_students(db, info.id, today))
+        rosters = await roster_counts(db, infos, today)
+        taken = {o.section_id: o.counts.total for o in outs}
+        totals.total = sum(taken.get(i, rosters[i]) for i in infos)
         unmarked = [
             NamedCount(id=i.id, label=i.label)
             for i in ops.sorted_sections(infos)
@@ -322,6 +323,7 @@ async def teacher_dashboard(
         ]
         infos = await ops.section_infos(db, section_ids)
         daily = {s.section_id: s for s in sessions if s.period_id is None}
+        students = await roster_counts(db, infos, today)
         sections = []
         for info in ops.sorted_sections(infos):
             s = daily.get(info.id)
@@ -330,7 +332,7 @@ async def teacher_dashboard(
                     section_id=info.id,
                     label=info.label,
                     is_class_teacher=info.class_teacher_membership_id == me,
-                    student_count=len(await roster_students(db, info.id, today)),
+                    student_count=students[info.id],
                     session_id=s.id if s else None,
                     session_status=s.status if s else None,
                     counts=outs[s.id].counts if s else None,

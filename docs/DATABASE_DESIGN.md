@@ -150,6 +150,12 @@ There is **no `DELETE`** on any other M2 table: records are deactivated, ended o
 (schools, students, memberships, guardian links) are untouched. Downgrade drops the M2 tables
 and restores the column width. The round trip was verified with data (TESTING_REPORT §M2).
 
+**Migration 0005 (production readiness):**
+- A lesson change waits for a concurrent publish, then is refused. A published timetable cannot return to draft.
+- A school cannot change its own platform status, except to finish setup.
+- `uq_students_user`: one sign-in belongs to at most one student.
+- Cross-tenant check functions set their scope inside the function, so no superuser is needed to run migrations.
+
 Partitioning `attendance_records` by month remains planned until volume requires it.
 
 ### 4.6 Exams, fees, notices *(P3)*: outline

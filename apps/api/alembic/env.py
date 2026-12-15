@@ -26,6 +26,9 @@ def run_migrations_offline() -> None:
 def _do_run(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
     with context.begin_transaction():
+        # Row-level security is FORCEd, so it applies to a table owner that isn't a superuser
+        # (as on managed PostgreSQL). Without this, data backfills would match no rows.
+        connection.exec_driver_sql("SELECT set_config('app.scope', 'platform', false)")
         context.run_migrations()
 
 

@@ -3,11 +3,34 @@ import re
 import time
 import uuid
 
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.logging import request_id_var
 
 log = logging.getLogger("schoolos.http")
+# Largest request bodies. Only a CSV import needs more than a photo (720 kB as base64).
+MAX_BODY_BYTES = 1_048_576
+MAX_IMPORT_BYTES = 8_388_608
+_IMPORT_PATH = "/api/v1/school/students/import/preview"
+
+
+def _limited(receive: Receive, limit: int) -> Receive:
+    """Counts the bytes actually received, so a chunked body can't avoid the limit."""
+    seen = 0
+
+    async def wrapper() -> Message:
+        nonlocal seen
+        message = await receive()
+        if message["type"] == "http.request":
+            seen += len(message.get("body", b""))
+            if seen > limit:
+                raise HTTPException(413, "This request is too large.")
+        return message
+
+    return wrapper
+
+
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 
 
@@ -15,8 +38,9 @@ class RequestContextMiddleware:
     """Assigns a request id, echoes it as X-Request-ID, adds baseline security headers
     and logs one structured line per request (no bodies, no query strings)."""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, hsts: bool = False) -> None:
         self.app = app
+        self.hsts = hsts
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -28,6 +52,9 @@ class RequestContextMiddleware:
         token = request_id_var.set(request_id)
         started = time.perf_counter()
         status_code = 500
+
+        limit = MAX_IMPORT_BYTES if scope["path"] == _IMPORT_PATH else MAX_BODY_BYTES
+        receive = _limited(receive, limit)
 
         async def send_wrapper(message: Message) -> None:
             nonlocal status_code
@@ -45,9 +72,12 @@ class RequestContextMiddleware:
                         (b"x-content-type-options", b"nosniff"),
                         (b"referrer-policy", b"no-referrer"),
                         (b"x-frame-options", b"DENY"),
-                        (b"cache-control", b"no-store"),
                     ]
                 )
+                if not any(k.lower() == b"cache-control" for k, _ in headers):
+                    headers.append((b"cache-control", b"no-store"))
+                if self.hsts:
+                    headers.append((b"strict-transport-security", b"max-age=31536000"))
             await send(message)
 
         try:

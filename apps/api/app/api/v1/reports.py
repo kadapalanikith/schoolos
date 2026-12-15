@@ -5,7 +5,7 @@ teachers may export the class list and monthly register of their own sections.""
 
 import calendar
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -15,8 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.academics import teacher_names
 from app.api.v1.attendance import (
+    build_section_summaries,
     build_section_summary,
     build_student_attendance,
+    roster_counts,
     roster_students,
     session_outs,
 )
@@ -24,7 +26,7 @@ from app.api.v1.school import tenant
 from app.api.v1.students import require_student_visible
 from app.api.v1.timetable import published_version, slot_outs
 from app.auth.principal import Principal, require
-from app.core.errors import AppError, ForbiddenError
+from app.core.errors import ForbiddenError
 from app.models import (
     AttendanceRecord,
     AttendanceSession,
@@ -102,16 +104,6 @@ async def _section_for_report(
     if "attendance.read.assigned_classes" not in principal.permissions:
         raise ForbiddenError
     return await ops.require_section_access(db, principal, section_id)
-
-
-def _range(
-    date_from: date | None, date_to: date | None, today: date, default_days: int = 30
-) -> tuple[date, date]:
-    end = date_to or today
-    start = date_from or end - timedelta(days=default_days)
-    if start > end or (end - start).days > 400:
-        raise AppError("invalid_range", "Choose a valid range of at most 400 days.", 422)
-    return start, end
 
 
 # ---- directories -------------------------------------------------------------------------------
@@ -337,10 +329,11 @@ async def attendance_daily(
         for s in sessions:
             first.setdefault(s.section_id, s)
         outs = {o.section_id: o for o in await session_outs(db, list(first.values()))}
+        totals = await roster_counts(db, infos, day)
         rows = []
         for info in ops.sorted_sections(infos):
             o = outs.get(info.id)
-            total = len(await roster_students(db, info.id, day))
+            total = o.counts.total if o else totals[info.id]
             if o is None:
                 rows.append([info.label, total, 0, "", "", "", "", "", "Not taken"])
                 continue
@@ -389,7 +382,7 @@ async def attendance_daily(
 @router.get("/attendance/monthly", response_model=Report)
 async def attendance_monthly(
     section_id: uuid.UUID,
-    month: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    month: str = Query(pattern=r"^(19|20|21)[0-9]{2}-(0[1-9]|1[0-2])$"),
     format: Format = "json",
     principal: Principal = Depends(require()),
 ) -> Report | Response:
@@ -473,7 +466,9 @@ async def attendance_student(
 ) -> Report | Response:
     async with tenant(principal) as db:
         student = await require_student_visible(db, principal, student_id)
-        start, end = _range(date_from, date_to, await ops.school_today(db, principal.school_id), 90)
+        start, end = ops.date_range(
+            date_from, date_to, await ops.school_today(db, principal.school_id), 90
+        )
         att = await build_student_attendance(db, student, start, end)
         rows = [
             [
@@ -513,14 +508,15 @@ async def class_summary(
     principal: Principal = Depends(require(ADMIN)),
 ) -> Report | Response:
     async with tenant(principal) as db:
-        start, end = _range(date_from, date_to, await ops.school_today(db, principal.school_id))
+        start, end = ops.date_range(
+            date_from, date_to, await ops.school_today(db, principal.school_id)
+        )
         year_id = await ops.active_year_id(db)
         infos = await ops.section_infos(db, year_id=year_id) if year_id else {}
+        summaries = await build_section_summaries(db, principal.school_id, set(infos), start, end)
         rows = []
         for info in ops.sorted_sections(infos):
-            section = await db.get(Section, info.id)
-            assert section is not None
-            s = await build_section_summary(db, principal.school_id, section, start, end)
+            s = summaries[info.id]
             tot = {
                 k: sum(getattr(r.summary, k) for r in s.rows)
                 for k in ("present", "absent", "late", "excused")
@@ -572,17 +568,16 @@ async def absence_report(
 ) -> Report | Response:
     """Students below the school's minimum attendance, with their absence count."""
     async with tenant(principal) as db:
-        start, end = _range(date_from, date_to, await ops.school_today(db, principal.school_id))
+        start, end = ops.date_range(
+            date_from, date_to, await ops.school_today(db, principal.school_id)
+        )
         year_id = await ops.active_year_id(db)
         infos = await ops.section_infos(db, year_id=year_id) if year_id else {}
         settings = await ops.get_settings_row(db, principal.school_id)
+        summaries = await build_section_summaries(db, principal.school_id, set(infos), start, end)
         rows = []
         for info in ops.sorted_sections(infos):
-            section = await db.get(Section, info.id)
-            assert section is not None
-            for r in (
-                await build_section_summary(db, principal.school_id, section, start, end)
-            ).rows:
+            for r in summaries[info.id].rows:
                 if r.below_threshold or (r.summary.absent and r.summary.percent is None):
                     rows.append(
                         [
@@ -628,7 +623,9 @@ async def leave_report(
     principal: Principal = Depends(require(ADMIN)),
 ) -> Report | Response:
     async with tenant(principal) as db:
-        start, end = _range(date_from, date_to, await ops.school_today(db, principal.school_id), 90)
+        start, end = ops.date_range(
+            date_from, date_to, await ops.school_today(db, principal.school_id), 90
+        )
         stmt = select(LeaveRequest).where(
             LeaveRequest.ends_on >= start, LeaveRequest.starts_on <= end
         )

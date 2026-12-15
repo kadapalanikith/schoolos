@@ -5,7 +5,6 @@ the server from the session's active context (a membership the user really holds
 school whose status allows access, or the platform role) — never from client input.
 """
 
-import hmac
 import uuid
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
@@ -19,6 +18,7 @@ from app.auth.sessions import resolve_access_token, resolve_web_session
 from app.core.errors import AppError, ForbiddenError
 from app.core.net import client_ip
 from app.core.rbac import MFA_REQUIRED_ROLES, Role, permissions_for
+from app.core.security import constant_time_equals
 from app.db.session import scoped_session
 from app.models import AuthSession, Membership, PlatformRoleAssignment, School, User
 from app.services.audit import Actor
@@ -179,7 +179,7 @@ def verify_csrf(request: Request, row: AuthSession) -> None:
     """Cookie-authenticated unsafe requests need a matching X-CSRF-Token header (a value
     bound to this session that a cross-site page cannot read) and a same-origin Origin."""
     header = request.headers.get("x-csrf-token", "")
-    if not header or not hmac.compare_digest(header, cookies.csrf_token_for(row.token_hash)):
+    if not header or not constant_time_equals(header, cookies.csrf_token_for(row.token_hash)):
         raise AppError(
             "csrf_failed",
             "Your session could not be verified. Refresh the page and try again.",

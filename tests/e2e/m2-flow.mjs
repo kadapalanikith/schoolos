@@ -4,7 +4,7 @@
 // created through the product itself. See docs/TESTING_REPORT.md for how to run it.
 /* eslint-disable no-console -- a CLI test runner reports progress on stdout */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -516,6 +516,159 @@ try {
   assert([401, 403].includes(blocked.status), `transferred student -> ${blocked.status}`);
   pass();
 
+  step("Unsaved marks: opening another section asks first, and staying keeps them");
+  await page.goto(`${WEB}/app/attendance?section=${ids.sectionB}`);
+  await page.getByRole("button", { name: "Mark unmarked present" }).click();
+  await page.getByText(/unsaved change/).waitFor();
+  let asked = 0;
+  page.once("dialog", (dlg) => (asked++, dlg.dismiss()));
+  await page.getByRole("region", { name: "Sections" }).getByText("Class 6 · A").click();
+  await page.getByText(/unsaved change/).waitFor();
+  assert(asked === 1 && page.url().includes(ids.sectionB), "marks were discarded without asking");
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  pass();
+
+  step("Promotion: over-capacity is refused, students move with history, and today's register still lists them");
+  const classes = (await call(page, "GET", "/api/v1/school/classes")).data;
+  const nextYear = await call(page, "POST", "/api/v1/school/academic-years", {
+    name: "E2E Next",
+    starts_on: plusDays(301),
+    ends_on: plusDays(600),
+  });
+  assert(nextYear.status === 201, JSON.stringify(nextYear.data));
+  const nextSection = await call(page, "POST", "/api/v1/school/sections", {
+    class_id: classes.find((c) => c.name === "Class 6").id,
+    name: "A",
+    capacity: 1,
+    academic_year_id: nextYear.data.id,
+  });
+  assert(nextSection.status === 201, JSON.stringify(nextSection.data));
+  const inB = (await call(page, "GET", `/api/v1/school/sections/${ids.sectionB}/students`)).data;
+  await page.goto(`${WEB}/app/school/students/promote`);
+  await page.getByLabel(L("Section")).first().selectOption(ids.sectionB);
+  await page.getByText(`${inB.length} of ${inB.length} selected`).waitFor();
+  await page.getByLabel(L("Academic year")).nth(1).selectOption(nextYear.data.id);
+  await page.getByLabel(L("Section")).nth(1).selectOption(nextSection.data.id);
+  await page.getByText(/has 1 free place/).waitFor();
+  assert(await page.getByRole("button", { name: /^Move \d+ students$/ }).isDisabled(), "over-capacity move is offered");
+  await page.getByRole("button", { name: "Clear" }).click();
+  const mover = inB.find((s) => s.id !== ids.anu);
+  await page.getByRole("checkbox", { name: new RegExp(mover.full_name) }).check();
+  await shot(page, "m2-13-promotion");
+  await confirm(page, "Move 1 student", "Move students");
+  await page.getByText("1 student moved").waitFor();
+  const moved = (await call(page, "GET", `/api/v1/school/students/${mover.id}`)).data;
+  assert(moved.enrollments.length === 2 && moved.enrollments.some((e) => e.end_reason === "promoted"), "history not kept");
+  const regB = (await call(page, "GET", `/api/v1/attendance/sessions?section_id=${ids.sectionB}&date=${today}`)).data[0];
+  const oldReg = (await call(page, "GET", `/api/v1/attendance/sessions/${regB.id}`)).data;
+  assert(
+    oldReg.roster.some((e) => e.student_id === mover.id),
+    "promoted student vanished from today's register",
+  );
+  pass();
+
+  step("Period mode: the register waits for a period, then opens for exactly that lesson");
+  const mode = await call(page, "PATCH", "/api/v1/school/settings", { attendance_mode: "period" });
+  assert(mode.status === 200, JSON.stringify(mode.data));
+  await page.goto(`${WEB}/app/attendance?section=${ids.sectionB}`);
+  await page.getByText(/Choose the period to open its register/).waitFor();
+  await page.getByLabel(L("Period")).selectOption({ index: 1 });
+  await page.getByText(/Class 6 · B · Period 1/).waitFor();
+  await page.getByRole("button", { name: "Mark unmarked present" }).click();
+  await page.getByRole("button", { name: "Save marks" }).click();
+  await page.getByText(/Saved at/).waitFor();
+  // The list beside it shows the same period, and never more marked than there are students.
+  await page.getByRole("region", { name: "Sections" }).getByText("4/4 marked").waitFor();
+  const day = (await call(page, "GET", "/api/v1/attendance/overview")).data.rows;
+  assert(
+    day.every((r) => !r.counts || r.counts.marked <= r.counts.total),
+    "more students marked than on the register",
+  );
+  await shot(page, "m2-14-period-register");
+  pass();
+
+  step("Accessibility: no serious axe violations on staff, teacher and parent screens, light and dark");
+  const axe = readFileSync(fileURLToPath(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url)), "utf8");
+  const problems = [];
+  const scan = async (p, path) => {
+    await p.goto(`${WEB}${path}`);
+    await p.waitForLoadState("networkidle");
+    for (const theme of ["light", "dark"]) {
+      await p.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+      // Measure settled colours: on a slow machine a fade can outlast any fixed wait.
+      await p.evaluate(async () => {
+        const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        await frame();
+        const fades = () => document.getAnimations().filter((a) => a instanceof CSSTransition);
+        while (fades().length) {
+          await Promise.allSettled(fades().map((a) => a.finished));
+          await frame();
+        }
+      });
+      await p.evaluate(axe);
+      const found = await p.evaluate(() =>
+        window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }).then((r) => {
+          // A blank or broken page would trivially have no violations.
+          if (r.passes.length < 10) return [`only ${r.passes.length} checks applied`];
+          return r.violations
+            .filter((v) => ["serious", "critical"].includes(v.impact))
+            .map(
+              (v) =>
+                `${v.id}: ${v.nodes
+                  .slice(0, 3)
+                  .map((n) => `${n.html.slice(0, 120)} ${n.any[0]?.message ?? ""}`)
+                  .join(" | ")}`,
+            );
+        }),
+      );
+      problems.push(...found.map((f) => `${path} [${theme}] ${f}`));
+    }
+  };
+  const adminPaths = [
+    "/app",
+    "/app/school/students",
+    `/app/school/students/${ids.anu}`,
+    "/app/school/students/import",
+    "/app/school/students/promote",
+    "/app/school/classes",
+    "/app/school/settings",
+    "/app/school/people",
+    "/app/school/staff",
+    "/app/school/guardians",
+    "/app/school/audit",
+    "/app/timetable",
+    "/app/calendar",
+    "/app/leave",
+    "/app/reports",
+    `/app/attendance?section=${ids.sectionA}`,
+    "/app/account",
+  ];
+  for (const path of adminPaths) await scan(page, path);
+  for (const path of ["/app", "/app/my-classes", "/app/timetable", "/app/leave"]) await scan(teacher, path);
+  for (const path of ["/app", "/app/attendance", "/app/leave", "/app/children"]) await scan(parent, path);
+  assert(problems.length === 0, `\n${[...new Set(problems)].join("\n")}`);
+  pass();
+
+  step("Small screens: no page scrolls sideways at 360 px");
+  await page.setViewportSize({ width: 360, height: 740 });
+  const wide = [];
+  for (const path of adminPaths) {
+    await page.goto(`${WEB}${path}`);
+    await page.waitForLoadState("networkidle");
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (over > 1) {
+      const who = await page.evaluate(() =>
+        [...document.querySelectorAll("main *")]
+          .filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
+          .slice(0, 3)
+          .map((e) => e.outerHTML.slice(0, 120)),
+      );
+      wide.push(`${path} by ${over}px: ${who.join(" | ")}`);
+    }
+  }
+  assert(wide.length === 0, wide.join(", "));
+  pass();
+
   step("No uncaught page errors in any browser");
   assert(errors.length === 0, errors.join("\n"));
   pass();
@@ -527,5 +680,5 @@ try {
   await browser.close();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} steps passed`);
-  process.exitCode = failed.length || results.length < 25 ? 1 : 0;
+  process.exitCode = failed.length || results.length < 31 ? 1 : 0;
 }

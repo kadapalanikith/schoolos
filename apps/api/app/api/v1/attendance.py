@@ -24,7 +24,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -106,6 +106,25 @@ async def roster_students(
     return out
 
 
+async def roster_counts(
+    db: AsyncSession, section_ids: Iterable[uuid.UUID], on: date
+) -> Counter[uuid.UUID]:
+    """len(roster_students(...)) for many sections in one query."""
+    ids = set(section_ids)
+    if not ids:
+        return Counter()
+    rows = await db.execute(
+        select(Enrollment.section_id, func.count(Enrollment.student_id.distinct()))
+        .where(
+            Enrollment.section_id.in_(ids),
+            Enrollment.enrolled_on <= on,
+            or_(Enrollment.ended_on.is_(None), Enrollment.ended_on > on),
+        )
+        .group_by(Enrollment.section_id)
+    )
+    return Counter({section: int(n) for section, n in rows.all()})
+
+
 async def approved_leave(
     db: AsyncSession, student_ids: set[uuid.UUID], on: date
 ) -> dict[uuid.UUID, str]:
@@ -137,7 +156,7 @@ def counts_of(total: int, statuses: list[str]) -> AttendanceCounts:
     )
 
 
-def summarise(statuses: list[str]) -> AttendanceSummary:
+def summarise(statuses: Iterable[str] | Counter[str]) -> AttendanceSummary:
     """Percentage = (present + late) / (present + late + absent). Excused (approved
     leave) days are excluded from the denominator (TD-038)."""
     c = Counter(statuses)
@@ -148,7 +167,7 @@ def summarise(statuses: list[str]) -> AttendanceSummary:
         absent=c["absent"],
         late=c["late"],
         excused=c["excused"],
-        total=len(statuses),
+        total=c.total(),
         percent=round(100 * attended / counted, 1) if counted else None,
     )
 
@@ -195,9 +214,36 @@ async def session_outs(db: AsyncSession, sessions: list[AttendanceSession]) -> l
         )
     ).all():
         statuses[sid].append(st)
+    totals = {
+        day: await roster_counts(db, {s.section_id for s in sessions if s.session_date == day}, day)
+        for day in {s.session_date for s in sessions}
+    }
+    # A student marked earlier in the day and then moved or transferred is still on that
+    # register, so the total must include them ("2 of 1 marked" otherwise).
+    left = dict(
+        (
+            await db.execute(
+                select(AttendanceRecord.session_id, func.count())
+                .join(AttendanceSession, AttendanceSession.id == AttendanceRecord.session_id)
+                .where(
+                    AttendanceRecord.session_id.in_(statuses.keys()),
+                    ~exists().where(
+                        Enrollment.student_id == AttendanceRecord.student_id,
+                        Enrollment.section_id == AttendanceSession.section_id,
+                        Enrollment.enrolled_on <= AttendanceSession.session_date,
+                        or_(
+                            Enrollment.ended_on.is_(None),
+                            Enrollment.ended_on > AttendanceSession.session_date,
+                        ),
+                    ),
+                )
+                .group_by(AttendanceRecord.session_id)
+            )
+        ).all()
+    )
     out = []
     for s in sessions:
-        total = len(await roster_students(db, s.section_id, s.session_date))
+        total = totals[s.session_date][s.section_id] + left.get(s.id, 0)
         out.append(
             SessionOut(
                 id=s.id,
@@ -243,8 +289,8 @@ async def can_edit(db: AsyncSession, principal: Principal, s: AttendanceSession)
         return False
     if ops.is_school_wide(principal):
         return True
-    if s.status == "open":
-        return True
+    # The same limit for open registers: otherwise never closing one would keep it editable
+    # for ever, without a reason or a correction record.
     today = await ops.school_today(db, principal.school_id)
     return (today - s.session_date).days <= TEACHER_BACKDATE_DAYS
 
@@ -507,7 +553,7 @@ async def mark_records(
         if not await can_edit(db, principal, s):
             raise AppError(
                 "correction_window_passed",
-                "This register is closed and too old for you to change. Ask an administrator.",
+                "This register is too old for you to change. Ask an administrator.",
                 403,
             )
         closed = s.status == "closed"
@@ -533,7 +579,7 @@ async def mark_records(
             ).scalars()
         }
         now = datetime.now(UTC)
-        changed = corrections = 0
+        changed = corrections = added = 0
         for item in {r.student_id: r for r in body.records}.values():
             rec = existing.get(item.student_id)
             if rec is None:
@@ -550,6 +596,7 @@ async def mark_records(
                     )
                 )
                 changed += 1
+                added += 1
                 continue
             if rec.status == item.status and (rec.note or None) == (item.note or None):
                 continue
@@ -579,8 +626,17 @@ async def mark_records(
             changed += 1
         await db.flush()
         if changed:
+            # Corrections keep their own history row; a mark added later, or a changed note,
+            # has none, so the reason is kept here too.
             _audit(
-                principal, db, "attendance.marked", s.id, changed=changed, corrections=corrections
+                principal,
+                db,
+                "attendance.marked",
+                s.id,
+                changed=changed,
+                added=added,
+                corrections=corrections,
+                **({"reason": body.reason, "after_closing": True} if closed else {}),
             )
         return await session_detail(db, principal, s)
 
@@ -597,6 +653,12 @@ async def close_session(
         s = await _session(db, principal, session_id, lock="update")
         if s.status == "closed":
             return await session_detail(db, principal, s)
+        if not await can_edit(db, principal, s):
+            raise AppError(
+                "correction_window_passed",
+                "This register is too old for you to change. Ask an administrator.",
+                403,
+            )
         students = await roster_students(db, s.section_id, s.session_date)
         marked = set(
             (
@@ -909,10 +971,12 @@ async def _qr_status(db: AsyncSession, s: AttendanceSession, settings: Any, now:
 
 @router.get("/overview", response_model=AttendanceOverview)
 async def overview(
-    on: date | None = Query(None, alias="date"), principal: Principal = Depends(require())
+    on: date | None = Query(None, alias="date"),
+    period_id: uuid.UUID | None = None,
+    principal: Principal = Depends(require()),
 ) -> AttendanceOverview:
     """One row per section the caller can see: has today's register been taken?
-    In period mode the earliest period's register stands for the day."""
+    With `period_id`, that period's registers; otherwise the day's earliest one."""
     if not principal.permissions & READ_ANY:
         raise ForbiddenError
     async with tenant(principal) as db:
@@ -938,6 +1002,7 @@ async def overview(
                         .where(
                             AttendanceSession.session_date == day,
                             AttendanceSession.section_id.in_(infos.keys()),
+                            *([AttendanceSession.period_id == period_id] if period_id else []),
                         )
                         .order_by(Period.sequence.asc().nulls_first())
                     )
@@ -950,10 +1015,11 @@ async def overview(
         for s in sessions:
             first.setdefault(s.section_id, s)
         outs = {o.id: o for o in await session_outs(db, list(first.values()))}
+        totals = await roster_counts(db, infos, day)
         rows = []
         for info in ops.sorted_sections(infos):
             found = first.get(info.id)
-            total = len(await roster_students(db, info.id, day))
+            total = outs[found.id].counts.total if found else totals[info.id]
             rows.append(
                 OverviewRow(
                     section_id=info.id,
@@ -967,16 +1033,6 @@ async def overview(
         return AttendanceOverview(date=day, is_working_day=working, closure=closure, rows=rows)
 
 
-def _range(date_from: date | None, date_to: date | None, today: date) -> tuple[date, date]:
-    end = date_to or today
-    start = date_from or (end - timedelta(days=30))
-    if start > end:
-        raise AppError("invalid_range", "The start date must be before the end date.", 422)
-    if (end - start).days > 400:
-        raise AppError("range_too_long", "Choose a range of at most 400 days.", 422)
-    return start, end
-
-
 @router.get("/sections/{section_id}/summary", response_model=SectionSummary)
 async def section_summary(
     section_id: uuid.UUID,
@@ -988,72 +1044,99 @@ async def section_summary(
         raise ForbiddenError
     async with tenant(principal) as db:
         section = await ops.require_section_access(db, principal, section_id)
-        start, end = _range(date_from, date_to, await ops.school_today(db, principal.school_id))
+        start, end = ops.date_range(
+            date_from, date_to, await ops.school_today(db, principal.school_id)
+        )
         return await build_section_summary(db, principal.school_id, section, start, end)
 
 
 async def build_section_summary(
     db: AsyncSession, school_id: uuid.UUID, section: Section, start: date, end: date
 ) -> SectionSummary:
-    info = (await ops.section_infos(db, {section.id}))[section.id]
+    return (await build_section_summaries(db, school_id, {section.id}, start, end))[section.id]
+
+
+async def build_section_summaries(
+    db: AsyncSession, school_id: uuid.UUID, section_ids: set[uuid.UUID], start: date, end: date
+) -> dict[uuid.UUID, SectionSummary]:
+    """Summaries for many sections with a fixed number of queries; the counting happens in
+    the database, so a term of a whole school stays cheap."""
+    infos = await ops.section_infos(db, section_ids)
     settings = await ops.get_settings_row(db, school_id)
-    sessions = list(
+    in_range = AttendanceSession.session_date.between(start, end)
+    session_counts: dict[uuid.UUID, int] = dict(
         (
             await db.execute(
-                select(AttendanceSession.id).where(
-                    AttendanceSession.section_id == section.id,
-                    AttendanceSession.session_date.between(start, end),
-                )
+                select(AttendanceSession.section_id, func.count())
+                .where(AttendanceSession.section_id.in_(section_ids), in_range)
+                .group_by(AttendanceSession.section_id)
             )
-        ).scalars()
+        ).all()
     )
-    statuses: dict[uuid.UUID, list[str]] = {}
-    if sessions:
-        for sid, st in (
-            await db.execute(
-                select(AttendanceRecord.student_id, AttendanceRecord.status).where(
-                    AttendanceRecord.session_id.in_(sessions)
-                )
+    tallies: dict[tuple[uuid.UUID, uuid.UUID], Counter[str]] = {}
+    for sec, student, status, n in (
+        await db.execute(
+            select(
+                AttendanceSession.section_id,
+                AttendanceRecord.student_id,
+                AttendanceRecord.status,
+                func.count(),
             )
-        ).all():
-            statuses.setdefault(sid, []).append(st)
-    result = await db.execute(
-        select(Student, Enrollment)
-        .join(Enrollment, Enrollment.student_id == Student.id)
-        .where(
-            Enrollment.section_id == section.id,
-            Enrollment.enrolled_on <= end,
-            or_(Enrollment.ended_on.is_(None), Enrollment.ended_on > start),
+            .join(AttendanceSession, AttendanceSession.id == AttendanceRecord.session_id)
+            .where(AttendanceSession.section_id.in_(section_ids), in_range)
+            .group_by(
+                AttendanceSession.section_id, AttendanceRecord.student_id, AttendanceRecord.status
+            )
         )
-        .order_by(Enrollment.roll_number.asc().nulls_last(), func.lower(Student.full_name))
-    )
-    rows: list[SectionSummaryRow] = []
-    seen: set[uuid.UUID] = set()
-    for stu, e in result.all():
-        if stu.id in seen:
+    ).all():
+        tallies.setdefault((sec, student), Counter())[status] = n
+    out = {
+        sid: SectionSummary(
+            section_id=sid,
+            section_label=info.label,
+            date_from=start,
+            date_to=end,
+            sessions=session_counts.get(sid, 0),
+            threshold=settings.min_attendance_percent,
+            rows=[],
+        )
+        for sid, info in infos.items()
+    }
+    seen: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    for stu_id, name, number, roll, sec in (
+        await db.execute(
+            select(
+                Student.id,
+                Student.full_name,
+                Student.admission_number,
+                Enrollment.roll_number,
+                Enrollment.section_id,
+            )
+            .join(Enrollment, Enrollment.student_id == Student.id)
+            .where(
+                Enrollment.section_id.in_(section_ids),
+                Enrollment.enrolled_on <= end,
+                or_(Enrollment.ended_on.is_(None), Enrollment.ended_on > start),
+            )
+            .order_by(Enrollment.roll_number.asc().nulls_last(), func.lower(Student.full_name))
+        )
+    ).all():
+        if (sec, stu_id) in seen:
             continue
-        seen.add(stu.id)
-        summary = summarise(statuses.get(stu.id, []))
-        rows.append(
+        seen.add((sec, stu_id))
+        summary = summarise(tallies.get((sec, stu_id), Counter()))
+        out[sec].rows.append(
             SectionSummaryRow(
-                student_id=stu.id,
-                full_name=stu.full_name,
-                admission_number=stu.admission_number,
-                roll_number=e.roll_number,
+                student_id=stu_id,
+                full_name=name,
+                admission_number=number,
+                roll_number=roll,
                 summary=summary,
                 below_threshold=summary.percent is not None
                 and summary.percent < settings.min_attendance_percent,
             )
         )
-    return SectionSummary(
-        section_id=section.id,
-        section_label=info.label,
-        date_from=start,
-        date_to=end,
-        sessions=len(sessions),
-        threshold=settings.min_attendance_percent,
-        rows=rows,
-    )
+    return out
 
 
 async def build_student_attendance(
@@ -1132,7 +1215,9 @@ async def student_attendance(
         raise ForbiddenError
     async with tenant(principal) as db:
         student = await require_student_visible(db, principal, student_id)
-        start, end = _range(date_from, date_to, await ops.school_today(db, principal.school_id))
+        start, end = ops.date_range(
+            date_from, date_to, await ops.school_today(db, principal.school_id)
+        )
         return await build_student_attendance(db, student, start, end)
 
 
@@ -1144,5 +1229,7 @@ async def my_attendance(
 ) -> StudentAttendance:
     async with tenant(principal) as db:
         student = await ops.own_student(db, principal)
-        start, end = _range(date_from, date_to, await ops.school_today(db, principal.school_id))
+        start, end = ops.date_range(
+            date_from, date_to, await ops.school_today(db, principal.school_id)
+        )
         return await build_student_attendance(db, student, start, end)

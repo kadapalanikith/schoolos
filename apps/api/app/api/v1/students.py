@@ -53,7 +53,7 @@ from app.schemas.ops import (
     StudentRow,
     StudentUpdate,
 )
-from app.services import csvio, images, ops
+from app.services import csvio, images, ops, retention
 from app.services.audit import record_tenant
 
 router = APIRouter(prefix="/school", tags=["school-students"])
@@ -386,34 +386,51 @@ async def _load(db: AsyncSession, student_id: uuid.UUID, lock: bool = False) -> 
 # ---- admission & profile --------------------------------------------------------------------
 
 
-async def next_admission_number(db: AsyncSession, school_id: uuid.UUID) -> str:
-    """Allocate the next number from the school's sequence (row lock serialises concurrent
-    admissions); skips numbers already taken manually."""
+async def next_admission_numbers(
+    db: AsyncSession, school_id: uuid.UUID, count: int, reserved: frozenset[str] = frozenset()
+) -> list[str]:
+    """Allocate numbers from the school's sequence (the row lock serialises concurrent
+    admissions); skips numbers already taken manually or `reserved` by the caller."""
     await ops.get_settings_row(db, school_id)
+    out: list[str] = []
     for _ in range(100):
-        n, prefix, pad = (
+        if len(out) >= count:
+            return out
+        want = count - len(out)
+        first, prefix, pad = (
             await db.execute(
                 text(
-                    "UPDATE school_settings SET admission_next_number = admission_next_number + 1 "
-                    "WHERE school_id = :s RETURNING admission_next_number - 1, admission_prefix, "
+                    "UPDATE school_settings SET admission_next_number = admission_next_number + :n "
+                    "WHERE school_id = :s RETURNING admission_next_number - :n, admission_prefix, "
                     "admission_padding"
                 ),
-                {"s": str(school_id)},
+                {"s": str(school_id), "n": want},
             )
         ).one()
-        candidate = f"{prefix}{str(n).zfill(pad)}"
-        taken = (
-            await db.execute(select(Student.id).where(Student.admission_number == candidate))
-        ).first()
-        if not taken:
-            return candidate
+        candidates = [f"{prefix}{str(first + k).zfill(pad)}" for k in range(want)]
+        taken = reserved | set(
+            (
+                await db.execute(
+                    select(Student.admission_number).where(Student.admission_number.in_(candidates))
+                )
+            ).scalars()
+        )
+        out += [c for c in candidates if c not in taken]
+    if len(out) >= count:
+        return out
     raise AppError("admission_sequence_exhausted", "Couldn't allocate an admission number.", 409)
+
+
+async def lock_section(db: AsyncSession, section_id: uuid.UUID) -> Section | None:
+    """Serialises everyone adding students to this section, so its capacity holds. Take
+    this lock before locking any student (one order everywhere, so no deadlocks)."""
+    return await db.get(Section, section_id, with_for_update={"key_share": True})
 
 
 async def check_section_for_enrollment(
     db: AsyncSession, section_id: uuid.UUID
 ) -> tuple[Section, AcademicYear]:
-    section = await db.get(Section, section_id)
+    section = await lock_section(db, section_id)
     if section is None:
         raise NotFoundError("That class section doesn't exist.")
     year = await db.get(AcademicYear, section.academic_year_id)
@@ -433,6 +450,11 @@ async def check_section_for_enrollment(
         if count >= section.capacity:
             raise AppError("section_full", "This section is full.", 409)
     return section, year
+
+
+def check_effective(effective_on: date | None, year: AcademicYear) -> None:
+    if effective_on and not year.starts_on <= effective_on <= year.ends_on:
+        raise AppError("outside_year", f"The date must be within {year.name}.", 422)
 
 
 def enrol_from(admitted: date | None, year: AcademicYear, today: date) -> date:
@@ -509,7 +531,7 @@ async def create_student(
                         "Enter an admission number (automatic numbering is off).",
                         422,
                     )
-                number = await next_admission_number(db, principal.school_id)
+                [number] = await next_admission_numbers(db, principal.school_id, 1)
             section_year = (
                 await check_section_for_enrollment(db, body.section_id) if body.section_id else None
             )
@@ -760,7 +782,9 @@ async def validate_import(
                         capacity_left[target.id] = left - 1
         roll = raw.get("roll_number", "").strip()
         if roll:
-            if not roll.isdigit() or not (1 <= int(roll) <= 9999):
+            if not (roll.isascii() and roll.isdigit() and len(roll) <= 4) or not (
+                1 <= int(roll) <= 9999
+            ):
                 err("roll_number", "Roll number must be a whole number from 1 to 9999.")
             elif out["section_id"]:
                 key = (uuid.UUID(out["section_id"]), int(roll))
@@ -838,6 +862,7 @@ async def import_preview(
     if not raw_rows:
         raise AppError("invalid_csv", "The file has a header but no student rows.", 422)
     async with tenant(principal) as db:
+        await retention.erase_expired_previews(db)
         year = await ops.resolve_year(db, body.academic_year_id, required=False)
         if year is not None and year.status == "closed":
             raise AppError("year_closed", "You can't import into a closed academic year.", 409)
@@ -936,60 +961,80 @@ async def import_commit(
             raw = [r["raw"] for r in (b.rows or [])]
             rows, issues = await validate_import(db, raw, year, settings.admission_auto)
             today = await ops.school_today(db, principal.school_id)
-            created = enrolled = 0
-            sections: dict[uuid.UUID, Section] = {}
-            for r in rows:
-                if r["status"] == "error":
-                    continue
-                number = r["admission_number"] or await next_admission_number(
-                    db, principal.school_id
+            good = [r for r in rows if r["status"] != "error"]
+            given = frozenset(r["admission_number"] for r in good if r["admission_number"])
+            missing = sum(1 for r in good if not r["admission_number"])
+            numbers = iter(
+                await next_admission_numbers(db, principal.school_id, missing, given)
+                if missing
+                else []
+            )
+            # Written in batches (students, then what refers to them): a 2,000-row file takes
+            # a few dozen statements instead of many thousands.
+            new = [
+                (
+                    r,
+                    Student(
+                        school_id=principal.school_id,
+                        admission_number=r["admission_number"] or next(numbers),
+                        full_name=r["full_name"],
+                        date_of_birth=date.fromisoformat(r["date_of_birth"])
+                        if r["date_of_birth"]
+                        else None,
+                        gender=r["gender"],
+                        admission_date=date.fromisoformat(r["admission_date"])
+                        if r["admission_date"]
+                        else today,
+                        address=r["address"],
+                        blood_group=r["blood_group"],
+                        previous_school=r["previous_school"],
+                        notes=r["notes"],
+                        created_by=principal.user_id,
+                        status_changed_at=datetime.now(UTC),
+                    ),
                 )
-                s = Student(
-                    school_id=principal.school_id,
-                    admission_number=number,
-                    full_name=r["full_name"],
-                    date_of_birth=date.fromisoformat(r["date_of_birth"])
-                    if r["date_of_birth"]
-                    else None,
-                    gender=r["gender"],
-                    admission_date=date.fromisoformat(r["admission_date"])
-                    if r["admission_date"]
-                    else today,
-                    address=r["address"],
-                    blood_group=r["blood_group"],
-                    previous_school=r["previous_school"],
-                    notes=r["notes"],
-                    created_by=principal.user_id,
-                    status_changed_at=datetime.now(UTC),
-                )
-                db.add(s)
-                await db.flush()
-                created += 1
+                for r in good
+            ]
+            db.add_all([s for _, s in new])
+            await db.flush()  # assigns the ids used below
+            created, enrolled = len(new), 0
+            for r, s in new:
+                admitted = s.admission_date or today
                 event(
                     db,
                     principal,
                     s.id,
                     "imported",
-                    s.admission_date or today,
+                    admitted,
                     to_status="active",
                     batch=str(b.id),
                 )
                 if r["section_id"] and year is not None:
-                    sid = uuid.UUID(r["section_id"])
-                    if sid not in sections:
-                        sec = await db.get(Section, sid)
-                        assert sec is not None
-                        sections[sid] = sec
-                    await enroll(
+                    enrolled_on = enrol_from(s.admission_date, year, today)
+                    db.add(
+                        Enrollment(
+                            school_id=principal.school_id,
+                            student_id=s.id,
+                            academic_year_id=year.id,
+                            section_id=uuid.UUID(r["section_id"]),
+                            roll_number=r["roll_number"],
+                            enrolled_on=enrolled_on,
+                            created_by=principal.user_id,
+                        )
+                    )
+                    event(
                         db,
                         principal,
-                        s,
-                        sections[sid],
-                        year,
-                        r["roll_number"],
-                        enrol_from(s.admission_date, year, today),
+                        s.id,
+                        "enrolled",
+                        enrolled_on,
+                        academic_year=year.name,
+                        section_id=r["section_id"],
+                        from_section_id=None,
+                        roll_number=r["roll_number"],
                     )
                     enrolled += 1
+            await db.flush()
             skipped = sum(1 for r in rows if r["status"] == "error")
             b.status, b.rows = "committed", None  # don't keep a second copy of personal data
             b.committed_by, b.committed_at = principal.user_id, datetime.now(UTC)
@@ -1021,6 +1066,25 @@ async def import_commit(
         ) from exc
 
 
+async def _refuse_over_capacity(db: AsyncSession, section: Section) -> None:
+    if not section.capacity:
+        return
+    count = (
+        await db.execute(
+            select(func.count())
+            .select_from(Enrollment)
+            .where(Enrollment.section_id == section.id, Enrollment.status == "active")
+        )
+    ).scalar_one()
+    if count > section.capacity:
+        raise AppError(
+            "section_full",
+            f"Nobody was moved: the section holds {section.capacity} students and would have "
+            f"{count}.",
+            409,
+        )
+
+
 # ---- promotion (declared before /students/{id} routes) ---------------------------------------
 
 
@@ -1036,6 +1100,7 @@ async def promote(
             if src is None:
                 raise NotFoundError("The source section doesn't exist.")
             dst, dst_year = await check_section_for_enrollment(db, body.to_section_id)
+            check_effective(body.effective_on, dst_year)
             src_year = await db.get(AcademicYear, src.academic_year_id)
             assert src_year is not None
             if dst_year.id == src_year.id or dst_year.starts_on <= src_year.starts_on:
@@ -1089,6 +1154,8 @@ async def promote(
                     academic_year=dst_year.name,
                 )
                 moved += 1
+            if moved:  # counts the students just added; over capacity undoes everything
+                await _refuse_over_capacity(db, dst)
             record_tenant(
                 db,
                 school_id=principal.school_id,
@@ -1154,6 +1221,7 @@ async def set_enrollment(
     """Enroll into a section, or move to another section of the same year (history kept)."""
     try:
         async with tenant(principal) as db:
+            await lock_section(db, body.section_id)
             s = await _load(db, student_id, lock=True)
             if s.status != "active":
                 raise AppError(
@@ -1169,6 +1237,7 @@ async def set_enrollment(
                 assert section is not None and year is not None
             else:
                 section, year = await check_section_for_enrollment(db, body.section_id)
+            check_effective(body.effective_on, year)
             today = await ops.school_today(db, principal.school_id)
             effective = body.effective_on or max(today, year.starts_on)
             result = await enroll(

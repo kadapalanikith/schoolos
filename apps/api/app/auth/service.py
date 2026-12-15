@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import credentials
 from app.auth import mfa as mfa_state
@@ -15,12 +16,12 @@ from app.core.rbac import MFA_REQUIRED_ROLES, PASSWORD_ROLES, Role
 from app.core.security import (
     InvalidPhoneError,
     decrypt_secret,
-    hash_password,
+    hash_password_async,
     mask_email,
     mask_phone,
     normalize_phone,
     password_needs_rehash,
-    verify_password,
+    verify_password_async,
     verify_totp,
 )
 from app.db.session import scoped_session
@@ -30,6 +31,9 @@ from app.services.audit import Actor, record_platform, record_platform_now
 
 LOGIN_IP_LIMIT = (30, 900)
 LOGIN_IDENTIFIER_LIMIT = (10, 900)
+# Per account, across sign-in attempts and IP addresses: knowing the password must not buy
+# unlimited guesses at the second factor.
+MFA_FAILURE_LIMIT = (10, 900)
 
 
 class InvalidCredentials(AppError):
@@ -62,27 +66,34 @@ def identifier_filter(identifier: str):  # type: ignore[no-untyped-def]
         return User.login_id == ident.lower()
 
 
-async def _roles_for(user_id: uuid.UUID) -> tuple[frozenset[Role], list[tuple[Membership, School]]]:
-    async with scoped_session(scope="identity", user_id=user_id) as db:
-        platform = frozenset(
-            Role(r)
-            for r in (
-                await db.execute(
-                    select(PlatformRoleAssignment.role).where(
-                        PlatformRoleAssignment.user_id == user_id
-                    )
-                )
-            ).scalars()
-        )
-        rows = (
+Roles = tuple[frozenset[Role], list[tuple[Membership, School]]]
+
+
+async def _roles_in(db: AsyncSession, user_id: uuid.UUID) -> Roles:
+    """`db` must already have the identity scope for this user. Callers that hold a
+    transaction use this, so one request never needs two pooled connections at once."""
+    platform = frozenset(
+        Role(r)
+        for r in (
             await db.execute(
-                select(Membership, School)
-                .join(School, School.id == Membership.school_id)
-                .where(Membership.user_id == user_id)
-                .order_by(School.name, Membership.role)
+                select(PlatformRoleAssignment.role).where(PlatformRoleAssignment.user_id == user_id)
             )
-        ).all()
-        return platform, [(m, s) for m, s in rows]
+        ).scalars()
+    )
+    rows = (
+        await db.execute(
+            select(Membership, School)
+            .join(School, School.id == Membership.school_id)
+            .where(Membership.user_id == user_id)
+            .order_by(School.name, Membership.role)
+        )
+    ).all()
+    return platform, [(m, s) for m, s in rows]
+
+
+async def _roles_for(user_id: uuid.UUID) -> Roles:
+    async with scoped_session(scope="identity", user_id=user_id) as db:
+        return await _roles_in(db, user_id)
 
 
 async def password_login(
@@ -109,14 +120,19 @@ async def password_login(
             await db.execute(select(User).where(identifier_filter(identifier)))
         ).scalar_one_or_none()
         cred = await credentials.get(db, user.id) if user else None
-        # Always runs one Argon2 verification (dummy hash when unknown) to equalise timing.
-        ok = verify_password(cred.password_hash if cred else None, password)
-        authenticated = ok and user is not None and user.status == "active"
+        stored_hash = cred.password_hash if cred else None
+        totp_enabled = cred is not None and cred.totp_enabled_at is not None
+        active = user is not None and user.status == "active"
         known_user_id = user.id if user else None
-        if authenticated and cred is not None:
-            if cred.password_hash and password_needs_rehash(cred.password_hash):
-                cred.password_hash = hash_password(password)
-            totp_enabled = cred.totp_enabled_at is not None
+    # Outside the transaction: a slow hash must not hold a database connection.
+    # Always runs one Argon2 verification (dummy hash when unknown) to equalise timing.
+    authenticated = await verify_password_async(stored_hash, password) and active
+    if authenticated and known_user_id and stored_hash and password_needs_rehash(stored_hash):
+        new_hash = await hash_password_async(password)
+        async with scoped_session(scope="identity") as db:
+            fresh = await credentials.get(db, known_user_id, for_update=True)
+            if fresh is not None and fresh.password_hash == stored_hash:
+                fresh.password_hash = new_hash
     if not authenticated or known_user_id is None:
         # Recorded in its own transaction so the failure persists.
         await record_platform_now(
@@ -137,6 +153,7 @@ async def password_login(
         raise InvalidCredentials
     needs_mfa = bool((platform_roles | live_roles) & MFA_REQUIRED_ROLES)
     await ratelimit.clear("login_identifier", identifier.strip().lower())
+    await ratelimit.refund("login_ip", ip)
     if needs_mfa:
         purpose = "verify" if totp_enabled else "enroll"
         token = await mfa_state.create_pending(user_id, client, purpose)  # type: ignore[arg-type]
@@ -245,7 +262,7 @@ async def select_context(
         row = await db.get(AuthSession, session_id)
         if row is None or row.user_id != user_id:
             raise AppError("unauthenticated", "Please sign in to continue.", 401)
-        platform_roles, memberships = await _roles_for(user_id)
+        platform_roles, memberships = await _roles_in(db, user_id)
         options = _context_options(
             platform_roles, memberships, row.auth_method, row.mfa_verified_at is not None
         )
@@ -276,7 +293,7 @@ async def session_info(session_id: uuid.UUID, user_id: uuid.UUID) -> SessionInfo
         row = await db.get(AuthSession, session_id)
         user = await db.get(User, user_id)
         assert row is not None and user is not None
-        platform_roles, memberships = await _roles_for(user_id)
+        platform_roles, memberships = await _roles_in(db, user_id)
         mfa = row.mfa_verified_at is not None
         options = _context_options(platform_roles, memberships, row.auth_method, mfa)
         context: ActiveContext | None = None
@@ -321,6 +338,10 @@ async def session_info(session_id: uuid.UUID, user_id: uuid.UUID) -> SessionInfo
 
 
 async def verify_user_totp(user_id: uuid.UUID, code: str) -> bool:
+    limit, window = MFA_FAILURE_LIMIT
+    attempt = await ratelimit.hit("mfa_failures", str(user_id), limit, window)
+    if not attempt.allowed:
+        raise TooManyAttempts(attempt.retry_after)
     async with scoped_session(scope="identity") as db:
         user = await db.get(User, user_id)
         cred = await credentials.get(db, user_id, for_update=True)
@@ -331,7 +352,8 @@ async def verify_user_totp(user_id: uuid.UUID, code: str) -> bool:
         if step is None:
             return False
         cred.totp_last_step = step  # a code can be used once
-        return True
+    await ratelimit.clear("mfa_failures", str(user_id))
+    return True
 
 
 def expires_in(seconds: int) -> datetime:

@@ -1,7 +1,7 @@
 # Implementation Status
 
-**Phase:** P0 approved (2026-12-14). P1 merged to `main` (`8baee5f`, PR #1). **M2 / P2 implementation complete, awaiting review** (2026-12-15). M3 not started.
-**Branch:** `feat/m2-school-operations` (not pushed; `main` untouched) · **Migration head:** `0004`
+**Phase:** P0 approved (2026-12-14). P1 merged to `main` (`8baee5f`, PR #1). **M2 / P2 merged** to `main` (`39a5df8`, PR #2). **Production-readiness audit complete** (2026-12-15, [report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md)). M3 not started.
+**Branch:** `feat/m2-production-readiness`, [PR #3](https://github.com/kadapalanikith/schoolos/pull/3) (draft) · **Verdict:** not safe for real student data; 11 findings open · **`main`:** protected since 2026-12-15 · **Migration head:** `0005`
 
 Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Implemented, verification partial (e.g. built/typechecked, not run on a device) · 🧪 Mocked · ❔ Unverified · ⏭ Deferred (not built in M2, with reason) · ⛔ Blocked / external dependency
 
@@ -22,7 +22,7 @@ Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Imple
 | C | Section change, promotion, transfer/withdrawal (sign-in suspended), history | ✅ | `test_section_change…`, `test_promotion_to_next_year`, `test_transfer…`; E2E 10, 25 |
 | C | Search, filter, sort, pagination | ✅ | `test_search_filter_sort_and_pagination`; E2E 9 |
 | C | CSV import: template, preview, duplicates, row errors, transaction safety | ✅ | `test_csv_import_preview…`, `test_csv_commit_is_all_or_nothing`; E2E 8 |
-| C | Promotion UI (bulk) | 🟡 | API tested; web page built and builds, not exercised by E2E |
+| C | Promotion UI (bulk), capacity enforced | ✅ | E2E 27 |
 | D | Staff directory, employee IDs (concurrency-safe sequence, case-insensitive uniqueness), profiles, assignments view | ✅ | `test_m2_people.py` (3); E2E 6 |
 | E | Guardian directory, multiple links, verify/revoke, verified-only access | ✅ | P1 `test_guardians.py`, `test_guardian_directory_is_admin_only_and_shows_links`; E2E 12, 20 |
 | F | Periods, versions, slots, publish, history | ✅ | `test_published_versions_are_immutable_history`; E2E 13 |
@@ -30,7 +30,7 @@ Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Imple
 | F | Weekly / daily / class / teacher / room views | ✅ | `test_role_scoped_timetable_views`; E2E 14 |
 | G | Manual attendance: bulk, statuses, notes, close, corrections with reasons, summaries | ✅ | `test_bulk_mark_close_and_corrections`, `test_summaries_and_visibility`; E2E 15, 19 |
 | G | Teachers limited to assigned sections | ✅ | `test_teachers_take_attendance_only_for_assigned_sections`; E2E 16 |
-| G | Period-mode attendance | ✅ | `test_period_mode_needs_a_lesson_period` (API); web/mobile UI not E2E-tested in period mode |
+| G | Period-mode attendance | ✅ | `test_period_mode_needs_a_lesson_period` (API); web E2E 28; mobile not run on a device |
 | G | QR: signed short-lived token bound to school+session, authenticated student, enrollment check, idempotent, expiry, close, audit | ✅ | `test_m2_qr.py` (9); E2E 17–18 |
 | G | QR live roster, teacher-assisted fallback | ✅ | `test_teacher_assisted_fallback_in_qr_session`; web QR panel in E2E 17 |
 | G | Expo camera scanner, permission handling | 🟡 ❔ | Built, typechecked, in the Android bundle; **never run on a device** |
@@ -40,9 +40,9 @@ Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Imple
 | — | RLS on every new table under the non-owner role | ✅ | `test_m2_rls.py` (8) |
 | — | Migration preserves data | ✅ | round trip with data (TESTING_REPORT §M2) |
 | — | Auth, RBAC, tenant context, validation, audit on every endpoint | ✅ | `test_rbac.py` route enumeration (covers new routes) + per-area tests |
-| — | Web: responsive, empty/loading/error/confirmation states | 🟡 | Desktop and 390 px mobile viewports exercised by E2E; no systematic responsive or accessibility audit |
+| — | Web: responsive, empty/loading/error/confirmation states | ✅ | Automated WCAG A/AA scan of 25 screens in light and dark, and 360 px layout (E2E 29–30); no manual screen-reader review |
 | — | Mobile teacher/student/parent flows, network failures, success only after server confirmation | 🟡 ❔ | Code review + typecheck + bundle; **no device run** |
-| — | 25 E2E acceptance flows | ✅ | `tests/e2e/m2-flow.mjs` 26/26 |
+| — | 25 E2E acceptance flows | ✅ | `tests/e2e/m2-flow.mjs` 31/31 (25 flows plus readiness checks) |
 | — | Docs | ✅ | architecture, API, DB, permissions, import guide, QR security, TD-033–041, testing, handoff, completion report |
 
 ### Deferred (not built in M2)
@@ -77,7 +77,7 @@ Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Imple
 | 15 | Workspace routing `/[school]/[role]` (roadmap wording) | 🟡 changed | Implemented as `/app/...` with the active school/role held in the **server-side session**, so no school id ever appears in, or is trusted from, the URL. Recorded as a deliberate deviation |
 | 16 | Mobile sign-in (OTP/password/MFA), SecureStore tokens, single-flight refresh, workspace switcher, parent children, account | 🟡 | Typecheck and Android bundle ✅; **not run on a device or emulator** |
 | 17 | OpenAPI → generated TS client | 🟡 | `@schoolos/api-client` is a **hand-written** typed client with contract types in `@schoolos/types` (6 tests). Generation from OpenAPI is not built |
-| 18 | CI with audit scanning | 🟡 | `dependency-audit` job added (TD-031); **not run on GitHub** (nothing pushed). Dependabot/Renovate not added |
+| 18 | CI with audit scanning | 🟡 | `dependency-audit` job runs and passes on GitHub (run 49377919742). CodeQL added and passing with 0 alerts (run [49568432336](https://github.com/kadapalanikith/schoolos/actions/runs/49568432336)). Dependabot configured; starts once merged |
 | 19 | Documentation | ✅ | TECHNICAL_DECISIONS TD-019–032, SECURITY_REQUIREMENTS, DATABASE_DESIGN, USER_ROLES_AND_PERMISSIONS, SMS_PROVIDER_MSG91, TESTING_REPORT, HANDOFF, PHASE_P1_COMPLETION_REPORT |
 
 ## Built code: what works

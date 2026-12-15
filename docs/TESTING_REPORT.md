@@ -2,6 +2,28 @@
 
 **Rule:** a check is reported as passing only if it actually ran and passed in the stated session. Mocked or simulated components are labelled as such.
 
+# Production readiness: final verification
+
+**Date:** 2026-12-15 · **Branch:** `feat/m2-production-readiness` · **Migration head:** `0005`
+
+| Check | Result |
+|---|---|
+| API suite, superuser database owner | ✅ 238 passed (baseline 201) |
+| API suite, non-superuser database owner | ✅ 238 passed |
+| Migrations up, down and up again with data, both owners | ✅ schemas identical |
+| JS unit tests | ✅ 82 passed |
+| P1 E2E / M2 E2E, production builds | ✅ 20/20 · 31/31 |
+| ruff, mypy strict (69 files), ESLint, Prettier, TypeScript | ✅ |
+| Web and marketing builds; Android bundle; expo-doctor | ✅ · bundle only, **no device** · 20/20 |
+| Backup and restore drill | ✅ local, invented data |
+| pip-audit / pnpm audit | ✅ none known / 5 moderate, 0 high or critical |
+
+**GitHub CI** for audit commit `9ed2d3e`, [PR #3](https://github.com/kadapalanikith/schoolos/pull/3): run [49568431919](https://github.com/kadapalanikith/schoolos/actions/runs/49568431919) passed all three jobs (238 API tests, 82 JS tests, dependency audits). CodeQL run [49568432336](https://github.com/kadapalanikith/schoolos/actions/runs/49568432336) reported 0 alerts. The browser flows run locally only.
+
+`tests/test_production_readiness.py` (37 tests) covers the audit's findings, including races against a real database.
+The M2 browser flow gained five steps: unsaved marks, promotion, period mode, accessibility and 360 px layout.
+After rebuilding web or marketing, restart its server before an E2E run; a stale server fails at the first form.
+
 # M2 (school operations) — final verification {#m2}
 
 **Date:** 2026-12-15 · **Branch:** `feat/m2-school-operations` · **Machine:** Windows 11, Node 24.18, pnpm 11.22, Python 3.14 · **Database:** PostgreSQL 17 · **Redis:** 7 (Docker, `infrastructure/docker/docker-compose.yml`) · **Migration head:** `0004`
@@ -83,7 +105,7 @@ SCHOOLOS_SECRET_KEY=… pnpm e2e:m2      # E2E_WEB_URL / E2E_API_URL / E2E_SHOTS
 ### Not verified in M2 (stated plainly)
 - **Mobile:** no physical device or emulator run. Camera permission flows, QR scanning and every mobile screen are verified only by typecheck and the Android bundle.
 - **Not run:** screen-reader and accessibility audits, load and performance tests, and production SMS (still the development outbox; MSG91 is tested only against a mocked transport).
-- **CI:** not run on GitHub, because nothing is pushed.
+- **CI:** passed on GitHub for PR #2 and `main` (runs 49377883638 and 49377919742).
 
 # P1 (identity, tenancy, onboarding) — final verification
 
@@ -165,7 +187,7 @@ How to run: start Postgres/Redis (compose), the API (`python -m uvicorn app.main
 | moderate ×2 | `minimatch` <11.0.8 | `apps/mobile › expo › @expo/fingerprint` | build-time tooling only; not shipped in web/API; update with the next Expo patch |
 | moderate ×3 | `css-what` <8.1.0 | `apps/mobile › react-native-svg › css-select` (also via `lucide-react-native`) | parses SVG CSS selectors from bundled icon assets, not user input; update when `react-native-svg` bumps `css-select` |
 
-CI now runs `pnpm audit --audit-level high` and `pip-audit` (TD-031); it has **not** run on GitHub yet (nothing pushed).
+CI now runs `pnpm audit --audit-level high` and `pip-audit` (TD-031); it has passed on GitHub since PR #2.
 
 ## What was mocked or not verified
 
@@ -173,7 +195,7 @@ CI now runs `pnpm audit --audit-level high` and `pip-audit` (TD-031); it has **n
 |---|---|
 | **Production SMS (MSG91)** | **Not verified.** All OTP delivery in tests and E2E used the development outbox; the MSG91 adapter is tested only against a **mocked** HTTP transport built from the official API reference. No real SMS was sent. Staging verification with DLT-approved templates is required (`docs/integrations/SMS_PROVIDER_MSG91.md` §6) |
 | Production email | No provider exists; dev outbox in tests/E2E (TD-025) |
-| GitHub Actions CI (incl. the new dependency-audit job) | Not run: nothing pushed |
+| GitHub Actions CI (incl. the new dependency-audit job) | Not run at the time; since passed on `main` |
 | Mobile on a device/emulator | Not run; typecheck and Android bundle only |
 | iOS bundle | Not rebuilt in this session |
 | Screen-reader walkthrough, Lighthouse | Not run |
@@ -273,7 +295,7 @@ Selected screenshots: `docs/assets/screenshots/`.
 |---|---|
 | Running the mobile app on a device or emulator | No Android emulator or iOS simulator in this environment; config and bundles were verified instead |
 | Screen-reader walkthrough (NVDA / TalkBack / VoiceOver) | Not available here; semantic roles and labels were reviewed in code and enforced by jsx-a11y lint |
-| GitHub Actions CI run | Nothing pushed (awaiting approval); the workflow mirrors the locally verified commands |
+| GitHub Actions CI run | Not run at the time; since passed on `main`. The workflow mirrors the locally verified commands |
 | Lighthouse / Core Web Vitals | Not run in P0; recommended for P4 |
 | Docker Compose `full` profile (API container plus deps together) | The image was built and smoke-tested standalone; the compose `api` service was not started |
 

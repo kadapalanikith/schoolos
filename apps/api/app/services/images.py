@@ -6,11 +6,12 @@ decoder attack surface. Anything we can't parse confidently is rejected rather t
 with its metadata.
 
 - JPEG: drop APP1 to APP15 segments (EXIF, XMP, ICC profiles, vendor data) and COM comments;
-  keep APP0 (JFIF), quantisation/Huffman tables, frame headers and the entropy-coded scan.
+  keep APP0 (JFIF), quantisation/Huffman tables, frame headers and the entropy-coded scans.
+  Everything after the end-of-image marker is dropped.
   (Without an ICC profile colours are shown as sRGB, which suits a student ID photo.)
 - PNG: keep only critical chunks plus colour/transparency/physical-size ancillaries; drop
   eXIf, tEXt, zTXt, iTXt, tIME and everything else.
-- WebP: drop EXIF and XMP chunks and clear their VP8X flags.
+- WebP: keep only the still-image chunks and clear the other VP8X flags. Animations are refused.
 """
 
 import struct
@@ -61,10 +62,25 @@ def _jpeg(data: bytes) -> bytes:
         if 0xE1 <= marker <= 0xEF or marker == 0xFE:  # APP1..APP15, COM
             continue
         out += bytes((0xFF, marker)) + segment
-        if marker == 0xDA:  # SOS: the rest is entropy-coded data up to EOI
-            out += data[i:]
-            return bytes(out)
-    raise ImageMetadataError("JPEG has no image data")
+        if marker == 0xDA:  # SOS: copy the scan, then carry on with the next real marker
+            end = _scan_end(data, i)
+            out += data[i:end]
+            i = end
+    raise ImageMetadataError("JPEG has no end")
+
+
+def _scan_end(data: bytes, i: int) -> int:
+    """Index of the marker that ends this entropy-coded scan. Inside a scan 0xFF is followed
+    by 0x00 (a literal 0xFF) or a restart marker. Stopping here matters: phones append second
+    images, depth maps and video, with their own EXIF, after the main image."""
+    while True:
+        i = data.find(b"\xff", i)
+        if i < 0 or i + 1 >= len(data):
+            raise ImageMetadataError("truncated JPEG")
+        if data[i + 1] == 0x00 or 0xD0 <= data[i + 1] <= 0xD7:
+            i += 2
+            continue
+        return i
 
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
@@ -92,6 +108,9 @@ def _png(data: bytes) -> bytes:
     raise ImageMetadataError("PNG has no end")
 
 
+_WEBP_KEEP = {b"VP8X", b"VP8 ", b"VP8L", b"ALPH"}
+
+
 def _webp(data: bytes) -> bytes:
     if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
         raise ImageMetadataError("not a WebP")
@@ -104,11 +123,13 @@ def _webp(data: bytes) -> bytes:
         if i + 8 + length > len(data):
             raise ImageMetadataError("truncated WebP chunk")
         chunk = bytearray(data[i:end])
-        if kind in (b"EXIF", b"XMP "):
+        if kind in (b"ANIM", b"ANMF"):
+            raise ImageMetadataError("animated WebP")
+        if kind not in _WEBP_KEEP:
             i = end
             continue
         if kind == b"VP8X" and length >= 1:
-            chunk[8] &= ~(0x08 | 0x04) & 0xFF  # clear the EXIF and XMP flags
+            chunk[8] &= 0x10  # keep only the alpha flag: no ICC, EXIF, XMP or animation
         body += chunk
         i = end
     return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + bytes(body)

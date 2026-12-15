@@ -21,6 +21,7 @@ from app.models import (
     AttendanceCorrection,
     AttendanceRecord,
     AttendanceSession,
+    Enrollment,
     LeaveRequest,
     Membership,
     Student,
@@ -37,12 +38,8 @@ READERS = REQUESTERS | {"leave.approve.assigned_classes"}
 PAST_LIMIT_DAYS = 30
 
 
-async def _can_decide(
-    db: AsyncSession,
-    principal: Principal,
-    lr: LeaveRequest,
-    class_teacher_sections: set[uuid.UUID] | None,
-) -> bool:
+def _can_decide(principal: Principal, lr: LeaveRequest, pupils: set[uuid.UUID]) -> bool:
+    """`pupils`: students whose leave the caller may decide as their class teacher."""
     if lr.status != "pending":
         return False
     own = principal.membership is not None and lr.staff_membership_id == principal.membership.id
@@ -50,17 +47,15 @@ async def _can_decide(
         return False
     if "leave.approve" in principal.permissions:
         return True
-    if (
-        lr.subject_kind == "student"
-        and "leave.approve.assigned_classes" in principal.permissions
-        and class_teacher_sections
-        and lr.student_id
-    ):
-        settings = await ops.get_settings_row(db, principal.school_id)
-        return settings.class_teacher_approves_leave and await ops.student_in_sections(
-            db, lr.student_id, class_teacher_sections
-        )
-    return False
+    return lr.subject_kind == "student" and lr.student_id in pupils
+
+
+async def _class_teacher_students(db: AsyncSession, principal: Principal) -> set[uuid.UUID]:
+    sections = await _class_teacher_sections(db, principal)
+    if not sections:
+        return set()
+    settings = await ops.get_settings_row(db, principal.school_id)
+    return await _students_in(db, sections) if settings.class_teacher_approves_leave else set()
 
 
 async def _class_teacher_sections(db: AsyncSession, principal: Principal) -> set[uuid.UUID] | None:
@@ -114,11 +109,21 @@ async def leave_outs(
     )
     year_id = await ops.active_year_id(db)
     labels: dict[uuid.UUID, str] = {}
-    for sid in students:
-        e = await ops.active_enrollment(db, sid, year_id)
-        if e:
-            labels[sid] = (await ops.section_infos(db, {e.section_id}))[e.section_id].label
-    sections = await _class_teacher_sections(db, principal)
+    if students and year_id:
+        section_of = dict(
+            (
+                await db.execute(
+                    select(Enrollment.student_id, Enrollment.section_id).where(
+                        Enrollment.student_id.in_(students),
+                        Enrollment.academic_year_id == year_id,
+                        Enrollment.status == "active",
+                    )
+                )
+            ).all()
+        )
+        infos = await ops.section_infos(db, set(section_of.values()))
+        labels = {sid: infos[sec].label for sid, sec in section_of.items()}
+    pupils = await _class_teacher_students(db, principal)
     today = await ops.school_today(db, principal.school_id)
     out = []
     for r in rows:
@@ -147,7 +152,7 @@ async def leave_outs(
                 decided_by_name=users.get(r.decided_by_user_id) if r.decided_by_user_id else None,
                 decided_at=r.decided_at,
                 decision_note=r.decision_note,
-                can_decide=await _can_decide(db, principal, r, sections),
+                can_decide=_can_decide(principal, r, pupils),
                 can_cancel=(is_requester or "leave.approve" in principal.permissions)
                 and (r.status == "pending" or (r.status == "approved" and r.starts_on > today)),
             )
@@ -194,6 +199,11 @@ async def request_leave(body: LeaveCreate, principal: Principal = Depends(requir
             if m is None or m.role not in ("school_admin", "teacher"):
                 raise NotFoundError("That staff member doesn't exist.")
             staff_id = m.id
+        # Serialise requests for the same person, so two at once can't both pass this check.
+        person = select(Student.id).where(Student.id == student_id)
+        if staff_id:
+            person = select(Membership.id).where(Membership.id == staff_id)
+        await db.execute(person.with_for_update(key_share=True))
         overlap = (
             await db.execute(
                 select(LeaveRequest.id).where(
@@ -253,9 +263,12 @@ async def list_leave(
     async with tenant(principal) as db:
         stmt = select(LeaveRequest)
         if "leave.approve" not in perms or mine:
-            conditions = [LeaveRequest.requested_by_user_id == principal.user_id]
-            if principal.membership is not None:
-                conditions.append(LeaveRequest.staff_membership_id == principal.membership.id)
+            assert principal.membership is not None
+            conditions = [LeaveRequest.staff_membership_id == principal.membership.id]
+            # Having asked for a child's leave once isn't a lasting right to see the child:
+            # for guardians only the currently verified links below count.
+            if "leave.approve" in perms:
+                conditions.append(LeaveRequest.requested_by_user_id == principal.user_id)
             if "leave.request.linked_children" in perms:
                 children = await ops.linked_student_ids(db, principal)
                 if children:
@@ -283,8 +296,6 @@ async def list_leave(
 
 
 async def _students_in(db: AsyncSession, sections: set[uuid.UUID]) -> set[uuid.UUID]:
-    from app.models import Enrollment
-
     return set(
         (
             await db.execute(
@@ -315,13 +326,27 @@ async def decide_leave(
         lr = await _load(db, leave_id)
         if lr.status != "pending":
             raise AppError("leave_not_pending", f"This request is already {lr.status}.", 409)
-        if not await _can_decide(db, principal, lr, await _class_teacher_sections(db, principal)):
+        if not _can_decide(principal, lr, await _class_teacher_students(db, principal)):
             raise ForbiddenError("You can't decide this leave request.")
         now = datetime.now(UTC)
         lr.status = "approved" if body.decision == "approve" else "rejected"
         lr.decided_by_user_id, lr.decided_at, lr.decision_note = principal.user_id, now, body.note
         excused = 0
         if lr.status == "approved" and lr.student_id:
+            # Lock the registers first: one being closed right now may be about to mark the
+            # student absent, and must be either finished or see this approval.
+            await db.execute(
+                select(AttendanceSession.id)
+                .where(
+                    AttendanceSession.session_date.between(lr.starts_on, lr.ends_on),
+                    AttendanceSession.section_id.in_(
+                        select(Enrollment.section_id).where(Enrollment.student_id == lr.student_id)
+                    ),
+                )
+                .order_by(AttendanceSession.id)
+                .with_for_update()
+            )
+            await db.flush()
             records = (
                 await db.execute(
                     select(AttendanceRecord, AttendanceSession)
@@ -369,9 +394,9 @@ async def cancel_leave(leave_id: uuid.UUID, principal: Principal = Depends(requi
         raise ForbiddenError
     async with tenant(principal) as db:
         lr = await _load(db, leave_id)
-        if (
+        if "leave.approve" not in principal.permissions and (
             lr.requested_by_user_id != principal.user_id
-            and "leave.approve" not in principal.permissions
+            or (lr.student_id and lr.student_id not in await ops.linked_student_ids(db, principal))
         ):
             raise NotFoundError("That leave request doesn't exist.")
         today = await ops.school_today(db, principal.school_id)

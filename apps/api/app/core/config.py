@@ -3,6 +3,8 @@
 Every secret has a development default that production refuses (see validator).
 """
 
+import ipaddress
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -15,7 +17,11 @@ DEV_SECRET = "dev-insecure-secret-key-change-me-0000000000000000"  # noqa: S105
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="SCHOOLOS_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_prefix="SCHOOLOS_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,  # a startup error must not print passwords and keys
     )
 
     environment: Literal["development", "test", "staging", "production"] = "development"
@@ -54,7 +60,8 @@ class Settings(BaseSettings):
     mobile_access_token_minutes: int = 15
 
     # --- Proxies (client IP for rate limiting / audit) ------------------------------------
-    # Only X-Forwarded-For hops added by these addresses are trusted.
+    # Only X-Forwarded-For hops added by these addresses or CIDR ranges are trusted. Behind a
+    # load balancer use its subnets (its own addresses change), never a range users can be in.
     trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1", "::1"])
 
     # --- SMS ---------------------------------------------------------------------------
@@ -84,9 +91,30 @@ class Settings(BaseSettings):
         """Development outboxes and their read endpoints exist only here."""
         return self.environment in ("development", "test")
 
+    def _require_encrypted_connections(self) -> None:
+        """Children's data and session state must not cross a network in clear text."""
+        local = {"localhost", "127.0.0.1", "[::1]"}
+        for url in (self.database_url, self.migration_database_url):
+            if url is None or all(h["host"] in local for h in url.hosts()):
+                continue
+            if not re.search(r"[?&]ssl=(require|verify-ca|verify-full)\b", str(url)):
+                raise ValueError("Remote PostgreSQL connections need ?ssl=require or stricter.")
+        if self.redis_url.scheme != "rediss" and self.redis_url.host not in local:
+            raise ValueError("Remote Redis connections must use rediss:// (TLS).")
+        for name, value in (
+            ("SCHOOLOS_WEB_APP_URL", self.web_app_url),
+            ("SCHOOLOS_MSG91_BASE_URL", self.msg91_base_url),
+            *(("SCHOOLOS_CORS_ORIGINS", o) for o in self.cors_origins if o != "*"),
+        ):
+            if not value.startswith("https://"):
+                raise ValueError(f"{name} must use https:// in production.")
+
     @model_validator(mode="after")
     def _production_safety(self) -> "Settings":
+        networks = [ipaddress.ip_network(p) for p in self.trusted_proxies]
         if self.environment in ("production", "staging"):
+            if any(n.prefixlen < 8 for n in networks):
+                raise ValueError("SCHOOLOS_TRUSTED_PROXIES must not trust the whole internet.")
             for url in (str(self.database_url), str(self.migration_database_url or "")):
                 if "_dev@" in url:
                     raise ValueError(
@@ -105,6 +133,7 @@ class Settings(BaseSettings):
                 raise ValueError("The development email provider cannot be used in production.")
             if not self.cookie_secure:
                 raise ValueError("Session cookies must be Secure in production.")
+            self._require_encrypted_connections()
         if self.sms_provider == "msg91":
             if not self.msg91_auth_key or not self.msg91_auth_key.get_secret_value():
                 raise ValueError("SCHOOLOS_MSG91_AUTH_KEY is required when sms_provider=msg91.")

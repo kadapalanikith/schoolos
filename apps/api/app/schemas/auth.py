@@ -129,6 +129,10 @@ class InvitationPreview(BaseModel):
     expires_at: datetime
 
 
+class InvitationToken(Strict):
+    token: str = Field(min_length=10, max_length=200)
+
+
 class AcceptInvitation(Strict):
     token: str = Field(min_length=10, max_length=200)
     password: str = Field(min_length=1, max_length=256)

@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.security import new_token, token_hash
 from app.db.session import dispose_engine, scoped_session
 from app.models import AccountToken, PlatformRoleAssignment, User
+from app.services import retention
 from app.services.audit import Actor, record_platform
 
 
@@ -62,6 +63,12 @@ async def create_platform_admin(email: str, name: str) -> str:
     return f"{get_settings().web_app_url}/{path}#token={token}"
 
 
+async def purge_expired() -> dict[str, int]:
+    result = await retention.purge_expired()
+    await dispose_engine()
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -71,7 +78,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--email", required=True)
     p.add_argument("--name", required=True)
+    sub.add_parser(
+        "purge-expired",
+        help="Erase data past its retention period (run daily from a scheduler)",
+    )
     args = parser.parse_args(argv)
+    if args.command == "purge-expired":
+        for name, count in asyncio.run(purge_expired()).items():
+            print(f"{name}: {count}")
     if args.command == "create-platform-admin":
         url = asyncio.run(create_platform_admin(args.email, args.name))
         print("One-time activation link (expires in 24 hours; share it only with this person):")

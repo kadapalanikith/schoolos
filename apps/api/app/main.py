@@ -42,7 +42,9 @@ def create_app() -> FastAPI:
             allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-CSRF-Token"],
             expose_headers=["X-Request-ID"],
         )
-    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        RequestContextMiddleware, hsts=settings.environment in ("staging", "production")
+    )
     register_error_handlers(app)
     app.include_router(api_router)
     return app
