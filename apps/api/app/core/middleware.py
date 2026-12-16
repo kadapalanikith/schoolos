@@ -9,10 +9,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.core.logging import request_id_var
 
 log = logging.getLogger("schoolos.http")
-# Largest request bodies. Only a CSV import needs more than a photo (720 kB as base64).
+# Largest request bodies. Only a CSV import and assignment files (5 MB, as base64) need more
+# than a photo (720 kB as base64).
 MAX_BODY_BYTES = 1_048_576
 MAX_IMPORT_BYTES = 8_388_608
-_IMPORT_PATH = "/api/v1/school/students/import/preview"
+_LARGE_PATHS = re.compile(
+    r"^/api/v1/(school/students/import/preview|(me/)?assignments/[0-9a-f-]{36}/files)$"
+)
 
 
 def _limited(receive: Receive, limit: int) -> Receive:
@@ -53,7 +56,7 @@ class RequestContextMiddleware:
         started = time.perf_counter()
         status_code = 500
 
-        limit = MAX_IMPORT_BYTES if scope["path"] == _IMPORT_PATH else MAX_BODY_BYTES
+        limit = MAX_IMPORT_BYTES if _LARGE_PATHS.match(scope["path"]) else MAX_BODY_BYTES
         receive = _limited(receive, limit)
 
         async def send_wrapper(message: Message) -> None:

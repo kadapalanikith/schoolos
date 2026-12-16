@@ -2,6 +2,53 @@
 
 **Rule:** a check is reported as passing only if it actually ran and passed in the stated session. Mocked or simulated components are labelled as such.
 
+# M3 (academic experience) {#m3}
+
+**Date:** 2026-12-16 · **Branch:** `feat/m3-academic-experience` · **Migration head:** `0006` · **Machine:** Windows 11, PostgreSQL 17, Redis 7 · invented records only
+
+| Check | Result |
+|---|---|
+| API suite on a fresh database, as the runtime role `schoolos_app` | ✅ 297 passed (59 new) |
+| ruff, mypy strict (85 files), ESLint, Prettier, TypeScript | ✅ |
+| JS unit tests | ✅ 82 passed |
+| Web and marketing production builds | ✅ |
+| Browser flows in Chrome, production web build | ✅ P1 20/20 · M2 31/31 · M3 20/20 |
+| Migration 0006 up, down and up; also as a non-superuser owner | ✅ |
+| Development database 0005 → 0006 | ✅ backup restored first; all 41,607 rows kept |
+| API Docker image: `run-worker` command, fonts, PDF module | ✅ |
+| expo-doctor, Android and iOS bundles | ✅ 20/20, both built · **not run on a device or emulator** |
+| pip-audit / pnpm audit | ✅ none known / 5 moderate, 0 high or critical |
+| GitHub CI, CodeQL for `386cbe8` | ✅ runs [49836032582](https://github.com/kadapalanikith/schoolos/actions/runs/49836032582) and [49836032608](https://github.com/kadapalanikith/schoolos/actions/runs/49836032608); no new alerts |
+
+| Tests | Cover |
+|---|---|
+| `test_m3_assignments.py` | Creation to feedback, access by role, deadlines on the server clock, file checks, photo location removed, school time zone |
+| `test_m3_exams.py` | Clashes by API and database, two administrators at once, changes after publication, generated timetables |
+| `test_m3_grading.py` | Grade limits, rounding, absent, exempt, missing, pass rules, ranks, weights |
+| `test_m3_results.py` | Marks to published results, corrections, withdrawal, concurrent saves, database refusals, report cards |
+| `test_m3_isolation_jobs_analytics.py` | Two schools, RLS on every table, notices, retries, worker takeover, analytics, agenda |
+| `test_m3_mobile_sessions.py` | The mobile app's paths over bearer sessions, including sign-out |
+| `tests/e2e/m3-flow.mjs` | The whole year in a browser: setup, exam, marks, approval, results, assignment, report card, PDF, correction, analytics, another school, accessibility, 360 px |
+
+**Not covered:** the mobile interface, a real email provider, load at realistic volumes, a manual screen-reader review, and an independent penetration test.
+
+Run the browser flow with `SCHOOLOS_E2E_SEED=1 pnpm e2e:m3` while the API, web and marketing are running. The flow runs the worker itself.
+
+## Security triage before the merge
+
+**Date:** 2026-12-16 · Why and what changed: [CODEQL_TRIAGE.md](./security/CODEQL_TRIAGE.md)
+
+| Check | Before (`386cbe8`) | After |
+|---|---|---|
+| API suite on a fresh database, as `schoolos_app` | 297 passed | ✅ 331 passed (34 new, in `test_e2e_seed_safety.py`) |
+| JS unit tests | 82 passed | ✅ 85 passed (3 new, in the API client) |
+| P1, M2 and M3 browser flows, production builds | 20, 31, 20 | ✅ 20/20, 31/31, 20/20 |
+| ruff, mypy strict, ESLint, Prettier, TypeScript | ✅ | ✅ |
+| Migrations up, down and up | ✅ | ✅ |
+| Web and marketing builds, expo-doctor, Android and iOS bundles | ✅ | ✅ still not run on a device |
+
+After the three flows, every account in the E2E database was suspended, with no password and no open session left. The results for this commit on GitHub are in [PR #7](https://github.com/kadapalanikith/schoolos/pull/7).
+
 # Production readiness: final verification
 
 **Date:** 2026-12-15 · **Branch:** `feat/m2-production-readiness` · **Migration head:** `0005`
@@ -99,7 +146,7 @@ docker compose -f infrastructure/docker/docker-compose.yml up -d
 # API (development mode, the same SCHOOLOS_SECRET_KEY as the runner; web URL = the web origin)
 SCHOOLOS_SECRET_KEY=… SCHOOLOS_WEB_APP_URL=http://localhost:3200 uv run uvicorn app.main:app --port 8000   # in apps/api
 pnpm --filter @schoolos/web build && pnpm --filter @schoolos/web start                                   # port 3200
-SCHOOLOS_SECRET_KEY=… pnpm e2e:m2      # E2E_WEB_URL / E2E_API_URL / E2E_SHOTS_DIR to override
+SCHOOLOS_E2E_SEED=1 SCHOOLOS_SECRET_KEY=… pnpm e2e:m2      # E2E_WEB_URL / E2E_API_URL / E2E_SHOTS_DIR to override
 ```
 
 ### Not verified in M2 (stated plainly)

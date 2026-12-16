@@ -1,6 +1,7 @@
 import { ApiError, createApiClient } from "@schoolos/api-client";
 import type { MobileTokens } from "@schoolos/types";
 import { API_URL } from "../config";
+import { clearDocuments } from "../document-cache";
 import { type StoredSession, sessionStore } from "./session-store";
 
 /** Unauthenticated client used only for refresh, so refreshing never recurses into itself. */
@@ -34,6 +35,7 @@ export async function saveTokens(t: MobileTokens): Promise<void> {
 export async function clearTokens(): Promise<void> {
   current = null;
   loaded = true;
+  clearDocuments();
   await sessionStore.clear();
 }
 

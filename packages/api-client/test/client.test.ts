@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ApiError, createApiClient, fieldErrors } from "../src/index.ts";
+import { ApiError, createApiClient, fieldErrors, stripTrailingSlashes } from "../src/index.ts";
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -71,4 +71,43 @@ test("fieldErrors maps 422 details by field", () => {
   const err = new ApiError(422, "validation_error", "x", null, [{ loc: ["body", "postal_code"], msg: "Value error, bad pin" }]);
   assert.deepEqual(fieldErrors(err), { postal_code: "bad pin" });
   assert.deepEqual(fieldErrors(new Error("x")), {});
+});
+
+test("stripTrailingSlashes removes only slashes at the end", () => {
+  for (const [input, expected] of [
+    ["", ""],
+    ["/", ""],
+    ["////", ""],
+    ["https://api.test", "https://api.test"],
+    ["https://api.test/", "https://api.test"],
+    ["https://api.test///", "https://api.test"],
+    ["https://api.test//v1/", "https://api.test//v1"],
+    ["https://api.test/ ", "https://api.test/ "],
+  ] as const) {
+    assert.equal(stripTrailingSlashes(input), expected);
+    assert.equal(stripTrailingSlashes(input), input.replace(/\/+$/, ""), "same as the expression it replaced");
+  }
+});
+
+test("stripTrailingSlashes stays fast on long runs of slashes", () => {
+  const run = "/".repeat(1_000_000);
+  const started = performance.now();
+  assert.equal(stripTrailingSlashes(`${run}x`), `${run}x`); // the old expression's worst case
+  assert.equal(stripTrailingSlashes(`x${run}`), "x");
+  assert.ok(performance.now() - started < 1000);
+});
+
+test("every form of base URL gives the same request address", async () => {
+  const seen: string[] = [];
+  for (const baseUrl of ["", "/", "http://api.test", "http://api.test///"]) {
+    const client = createApiClient({
+      baseUrl,
+      fetch: async (url) => {
+        seen.push(String(url));
+        return json(200, {});
+      },
+    });
+    await client.request("/x");
+  }
+  assert.deepEqual(seen, ["/x", "/x", "http://api.test/x", "http://api.test/x"]);
 });

@@ -2,12 +2,13 @@
 
 import { workspaceNavigation } from "@schoolos/types";
 import { Avatar, Badge, Button, Logo, ThemeToggle, cn } from "@schoolos/ui";
-import { ArrowLeftRight, LogOut, Menu, X } from "lucide-react";
+import { ArrowLeftRight, Bell, LogOut, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { NavIcon } from "@/lib/icons";
 import { roleLabel } from "@/lib/format";
+import { useUnread } from "@/lib/notices";
 import { useSession } from "@/lib/session";
 
 const ROOT = "/app";
@@ -70,11 +71,13 @@ function SidebarFooter() {
 
 /** Authenticated workspace frame. Navigation is derived from server-granted permissions. */
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
-  const { session } = useSession();
+  const { session, can } = useSession();
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   useEffect(() => setOpen(false), [pathname]);
   const ctx = session.context;
+  const notices = ctx?.kind !== "platform" && can("notices.read");
+  const unread = useUnread(notices, pathname);
   const place = ctx?.kind === "platform" ? "SchoolOS platform" : (ctx?.school_name ?? "");
 
   return (
@@ -133,6 +136,21 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             {ctx?.school_status === "approved" ? <Badge tone="warning">Setup pending</Badge> : null}
           </div>
           <div className="flex min-w-0 items-center gap-3">
+            {notices ? (
+              <Button asChild variant="ghost" size="icon" className="relative">
+                <Link href={`${ROOT}/notices`} aria-label={unread ? `Notices, ${unread} unread` : "Notices"}>
+                  <Bell aria-hidden />
+                  {unread ? (
+                    <span
+                      aria-hidden
+                      className="absolute right-0 top-0 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-xs font-semibold text-primary-foreground"
+                    >
+                      {unread > 99 ? "99+" : unread}
+                    </span>
+                  ) : null}
+                </Link>
+              </Button>
+            ) : null}
             <span className="hidden truncate text-sm font-medium sm:inline">{session.user.full_name}</span>
             <Avatar name={session.user.full_name} size={34} />
           </div>

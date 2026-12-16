@@ -46,4 +46,4 @@ Repeat with realistic volumes in the hosted environment before a pilot, then eve
 
 ## Scheduled job
 
-Run `python -m app.cli purge-expired` daily. It erases expired import previews, and check-in addresses after 400 days. No scheduler is set up yet.
+Run `python -m app.cli purge-expired` daily. It erases expired import previews, check-in addresses after 400 days, notices after 180 days and finished jobs after 30 days. No scheduler is set up yet.

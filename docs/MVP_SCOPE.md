@@ -16,7 +16,7 @@ The **MVP** is a complete, pilot-ready school management product, delivered acro
 | Students, staff, guardians | P2 | Profiles, enrolment, guardian links | Spreadsheet import |
 | Attendance: manual | P2 | Default-present register, edit window, notifications | Offline queue on mobile |
 | Attendance: QR | P2 | Signed short-lived tokens, replay and duplicate protection | Rotating QR display mode |
-| Exams, marks, report cards | P3 | Exams, marks grid, publish, PDF report cards | Grade schemes per board |
+| Exams, marks, report cards | P3 (built in M3) | Exams, marks grid, publish, PDF report cards | Grade schemes per board |
 | Fees | P3 | Structures, dues, manual receipts | Online payments (may move post-MVP) |
 | Notices and notifications | P3 | Targeted notices, push, in-app | SMS/WhatsApp adapter |
 | Parent, student and teacher portals | P2–P3 | Role home screens, child switcher | — |

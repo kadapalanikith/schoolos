@@ -1,9 +1,40 @@
 # Implementation Status
 
-**Phase:** P0 approved (2026-12-14). P1 merged to `main` (`8baee5f`, PR #1). **M2 / P2 merged** to `main` (`39a5df8`, PR #2). **Production-readiness audit complete** (2026-12-15, [report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md)). M3 not started.
-**Branch:** `feat/m2-production-readiness`, [PR #3](https://github.com/kadapalanikith/schoolos/pull/3) (draft) · **Verdict:** not safe for real student data; 11 findings open · **`main`:** protected since 2026-12-15 · **Migration head:** `0005`
+**Phase:** P0, P1 (PR #1), M2 (PR #2) and the production-readiness audit (PR #3, `4db8369`) are merged to `main`. **M3, the academic experience, is complete on its branch and not merged** ([report](./PHASE_M3_COMPLETION_REPORT.md)). M4 not started.
+**Branch:** `feat/m3-academic-experience` · **Verdict:** not safe for real student data yet ([readiness report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9, [M3 security review](./academics/M3_SECURITY_REVIEW.md) §3) · **Migration head:** `0006`
 
 Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Implemented, verification partial (e.g. built/typechecked, not run on a device) · 🧪 Mocked · ❔ Unverified · ⏭ Deferred (not built in M2, with reason) · ⛔ Blocked / external dependency
+
+## M3 deliverables
+
+| Item | Status | Evidence |
+|---|---|---|
+| Assignments: create, files, publish, hand in, return, resubmit, review, release | ✅ | `test_m3_assignments.py` (8); E2E 11–12 |
+| Deadlines, late work, file type and size enforced by the server | ✅ | same |
+| Exam types, exams, papers, sittings, generated timetable | ✅ | `test_m3_exams.py` (6); E2E 2–3 |
+| Clashes refused, also with two administrators saving at once | ✅ | same |
+| Timetable changes after publication: reason, history, notice | ✅ | same |
+| Marks: bulk entry, validation, revisions, approval workflow, history | ✅ | `test_m3_results.py` (12); E2E 6–9 |
+| Configurable grading with exact decimals | ✅ | `test_m3_grading.py` (13) |
+| Results: versions, corrections, withdrawal; families see published ones only | ✅ | `test_m3_results.py`; E2E 8–10, 15 |
+| Report cards: one or several exams, remarks, review, print, PDF, bulk PDF, history | ✅ | same; E2E 13–15 |
+| Analytics for administrators, teachers, students and parents | ✅ | `test_m3_isolation_jobs_analytics.py` (11); E2E 16 |
+| Agenda in the calendar and on dashboards | ✅ | same |
+| In-app notices and the worker: retries, no duplicates, takeover after a crash | ✅ | same; E2E 5 |
+| Email copies of notices | 🧪 | Off by default. Tested with the development outbox; no provider verified |
+| Forced RLS and tenant isolation on all 20 tables | ✅ | same; E2E 17 |
+| Web: responsive, light and dark, accessible | ✅ | axe scan and 360 px checks, E2E 18–19. No manual screen-reader review |
+| Mobile: assignments, marks, exams, results, report cards, notices | 🟡 ❔ | Typecheck, Android and iOS bundles; the API paths over phone sessions in `test_m3_mobile_sessions.py`. **Never run on a device or emulator**; no mobile interface tests |
+
+### Deferred
+
+| Item | Why |
+|---|---|
+| Fees, announcements, push, languages | Outside the M3 brief ([roadmap](./DEVELOPMENT_ROADMAP.md)) |
+| Absence notices, automatic closing of registers | Outside the M3 brief; the worker they need now exists |
+| Malware scanning, object storage | Needs hosted infrastructure |
+| One entry for an exam hall shared by several sections | Two room entries work today |
+| Exams, results and report card administration on the phone | Better on a large screen; available on the web |
 
 ## M2 deliverables (master prompt sections A–J)
 
@@ -49,7 +80,7 @@ Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Imple
 
 | Item | Why | Where next |
 |---|---|---|
-| Background worker; absence notifications; auto-close registers at day end | needs a worker library decision (TD-013) and a notification channel (SMS/push) | M3 |
+| Absence notifications; auto-close registers at day end | The worker was built in M3 (TD-046); these uses of it were not | later |
 | Mobile offline queue with idempotency keys | needs the worker/sync design; registers are online-only, and failures are reported, never faked | M3/P4 |
 | Guardian consent capture | belongs with the DPDP legal review and the notices/communication module | M3/P4 |
 | QR device binding / proximity | privacy review required (TD-037) | later |
@@ -77,7 +108,7 @@ Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Imple
 | 15 | Workspace routing `/[school]/[role]` (roadmap wording) | 🟡 changed | Implemented as `/app/...` with the active school/role held in the **server-side session**, so no school id ever appears in, or is trusted from, the URL. Recorded as a deliberate deviation |
 | 16 | Mobile sign-in (OTP/password/MFA), SecureStore tokens, single-flight refresh, workspace switcher, parent children, account | 🟡 | Typecheck and Android bundle ✅; **not run on a device or emulator** |
 | 17 | OpenAPI → generated TS client | 🟡 | `@schoolos/api-client` is a **hand-written** typed client with contract types in `@schoolos/types` (6 tests). Generation from OpenAPI is not built |
-| 18 | CI with audit scanning | 🟡 | `dependency-audit` job runs and passes on GitHub (run 49377919742). CodeQL added and passing with 0 alerts (run [49568432336](https://github.com/kadapalanikith/schoolos/actions/runs/49568432336)). Dependabot configured; starts once merged |
+| 18 | CI with audit scanning | 🟡 | `dependency-audit` job runs and passes on GitHub (run 49377919742). CodeQL added; its first scan of `main` opened 3 alerts, now [triaged](./security/CODEQL_TRIAGE.md). Dependabot configured; starts once merged |
 | 19 | Documentation | ✅ | TECHNICAL_DECISIONS TD-019–032, SECURITY_REQUIREMENTS, DATABASE_DESIGN, USER_ROLES_AND_PERMISSIONS, SMS_PROVIDER_MSG91, TESTING_REPORT, HANDOFF, PHASE_P1_COMPLETION_REPORT |
 
 ## Built code: what works
@@ -93,7 +124,7 @@ Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Imple
 | Operator CLI: provision platform super admin (activation link) | ✅ |
 | Development outboxes (SMS, email) and their routes — development/test only | ✅ |
 | Production email provider | 📐 before production (TD-025) |
-| Background worker | 📐 P2 (TD-013) |
+| Background worker | ✅ M3 (TD-046) |
 
 ### Web, marketing, mobile
 | Item | Status |

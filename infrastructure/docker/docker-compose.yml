@@ -39,7 +39,7 @@ services:
     build:
       context: ../../apps/api
       dockerfile: ../../infrastructure/docker/api.Dockerfile
-    environment:
+    environment: &api-env
       SCHOOLOS_ENVIRONMENT: development
       SCHOOLOS_DATABASE_URL: postgresql+asyncpg://schoolos_app:schoolos_app_dev@postgres:5432/schoolos
       SCHOOLOS_MIGRATION_DATABASE_URL: postgresql+asyncpg://schoolos:schoolos_dev@postgres:5432/schoolos
@@ -47,6 +47,20 @@ services:
       SCHOOLOS_CORS_ORIGINS: '["http://localhost:3100","http://localhost:3200"]'
     ports:
       - "127.0.0.1:${SCHOOLOS_API_PORT:-8000}:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  # Writes notices and reminders queued by the API. Same image, another command.
+  worker:
+    profiles: ["full"]
+    build:
+      context: ../../apps/api
+      dockerfile: ../../infrastructure/docker/api.Dockerfile
+    command: ["python", "-m", "app.cli", "run-worker"]
+    environment: *api-env
+    healthcheck: { disable: true } # the image's check asks the API's HTTP port
+    restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

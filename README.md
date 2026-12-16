@@ -4,7 +4,7 @@
 
 SchoolOS is a multi-tenant School Management SaaS for web and mobile. It brings school administration, students, teachers, parents, attendance, academics, examinations, fees and communication into one platform, built for many independent schools on shared, isolated infrastructure.
 
-> **Status: P0, P1 and M2 (school operations) are merged.** Not yet safe for real student data; see the [production readiness report](docs/PHASE_M2_PRODUCTION_READINESS_REPORT.md). See [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+> **Status: P0, P1 and M2 (school operations) are merged. M3 (academic experience) is complete on its branch and not yet merged.** Not yet safe for real student data; see the [production readiness report](docs/PHASE_M2_PRODUCTION_READINESS_REPORT.md). See [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
 | | |
 |---|---|

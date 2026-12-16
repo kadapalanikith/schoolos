@@ -3,18 +3,17 @@
 // (year, calendar, classes, students, import, timetable, attendance, QR, leave, reports) is
 // created through the product itself. See docs/TESTING_REPORT.md for how to run it.
 /* eslint-disable no-console -- a CLI test runner reports progress on stdout */
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import otplib from "otplib";
+import { PASSWORD, redact, requireSafeTargets, retireAccounts, runSeed } from "./e2e-env.mjs";
 
 const { authenticator } = otplib;
 const API = process.env.E2E_API_URL ?? "http://127.0.0.1:8000";
 const WEB = process.env.E2E_WEB_URL ?? "http://localhost:3200";
-const API_DIR = fileURLToPath(new URL("../../apps/api", import.meta.url));
 const SHOTS = process.env.E2E_SHOTS_DIR ?? join(tmpdir(), "schoolos-m2-shots");
 mkdirSync(SHOTS, { recursive: true });
 const shot = (p, name) => p.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
@@ -39,17 +38,8 @@ const today = ymd(new Date());
 const plusDays = (n) => ymd(new Date(Date.now() + n * 86400000));
 const weekdayShort = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", weekday: "short" }).format(new Date());
 
-const seed = JSON.parse(
-  execFileSync("uv", ["run", "--no-sync", "python", "../../tests/e2e/m2_seed.py"], {
-    cwd: API_DIR,
-    env: { ...process.env, DISABLE_SQLALCHEMY_CEXT_RUNTIME: "1" },
-    encoding: "utf8",
-  })
-    .trim()
-    .split("\n")
-    .at(-1),
-);
-const PASSWORD = seed.password;
+requireSafeTargets(API, WEB);
+const seed = runSeed("m2_seed.py");
 
 const lastStep = new Map();
 const stepNow = () => Math.floor(Date.now() / 30000);
@@ -124,7 +114,6 @@ const confirm = async (page, opener, confirmLabel, reason) => {
   await dialog.waitFor({ state: "detached" });
 };
 
-if (!process.env.SCHOOLOS_SECRET_KEY) throw new Error("Set SCHOOLOS_SECRET_KEY to the same value the API server uses.");
 const browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL ?? "chrome", headless: !process.env.E2E_HEADED });
 const adminCtx = await browser.newContext({ viewport: { width: 1360, height: 900 } });
 const page = await adminCtx.newPage();
@@ -673,12 +662,13 @@ try {
   assert(errors.length === 0, errors.join("\n"));
   pass();
 } catch (e) {
-  console.error("\n✗", e.message);
+  console.error("\n✗", redact(e));
   for (const p of browser.contexts().flatMap((c) => c.pages()))
     await p.screenshot({ path: join(SHOTS, `failure-${Math.random().toString(36).slice(2, 6)}.png`) }).catch(() => {});
 } finally {
   await browser.close();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} steps passed`);
-  process.exitCode = failed.length || results.length < 31 ? 1 : 0;
+  const retired = retireAccounts([seed.admin.email]);
+  process.exitCode = failed.length || results.length < 31 || !retired ? 1 : 0;
 }

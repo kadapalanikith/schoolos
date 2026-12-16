@@ -65,6 +65,10 @@ Legend: ✅ allowed · 🔸 scoped (see notes) · — not allowed
 | `leave.approve` | — | ✅ (never own) | — | — | — |
 | `leave.approve.assigned_classes` | — | — | 🔸 class teacher, if the school allows | — | — |
 | `school.reports.read` | — | ✅ | 🔸 class list + monthly register of own sections (scoped endpoints) | — | — |
+| `assignments.manage.assigned` | — | — | 🔸 assigned subject × section | — | — |
+| `assignments.read.school` | — | ✅ read only | — | — | — |
+| `assignments.submit` | — | — | — | 🔸 own work | — |
+| `assignments.read.linked_children` | — | — | — | — | 🔸 verified links: status and permitted feedback |
 | `exams.manage` | — | ✅ | — | — | — |
 | `marks.enter` | — | — | 🔸 assigned subject × section | — | — |
 | `marks.publish` | — | ✅ | — | — | — |
@@ -105,6 +109,28 @@ How the permissions above map to M2 actions (enforced in `require()` plus resour
 | Dashboards | admin | teacher | student | parent |
 
 Cross-school ids always return **404**. Parents see nothing through a pending or revoked link.
+
+### M3 permission matrix {#m3-permission-matrix}
+
+Endpoints are in [API_M3.md](./API_M3.md).
+
+| Action | School Admin | Teacher | Student | Parent |
+|---|---|---|---|---|
+| Set, publish, close and mark assignments | — | 🔸 own section and subject | — | — |
+| Read an assignment and submitted work | ✅ | 🔸 own section and subject | 🔸 own | 🔸 status and feedback, not answers or files |
+| Hand in, take back, resubmit | — | — | 🔸 own, within the deadlines | — |
+| Create exams, papers and timetables | ✅ | — | — | — |
+| See an exam before publication | ✅ | — | — | — |
+| See a published timetable | ✅ | 🔸 own papers and duties | 🔸 own | 🔸 verified children |
+| Enter and submit marks | — | 🔸 own section and subject | — | — |
+| Approve, reopen and publish marks | ✅ | — | — | — |
+| See a section's full published results | ✅ | 🔸 class teacher | — | — |
+| See published results and report cards | ✅ | 🔸 class teacher | 🔸 own | 🔸 verified children |
+| Write report card remarks, send for review | ✅ | 🔸 class teacher | — | — |
+| Generate and publish report cards | ✅ | — | — | — |
+| Grades, pass rules, report card design | ✅ | 🔸 view grades | — | — |
+| Analytics | ✅ school | 🔸 own subjects; own class | 🔸 own progress | 🔸 child's progress |
+| Background jobs | ✅ | — | — | — |
 
 ## 4. Enforcement layers (P1)
 

@@ -4,6 +4,7 @@ import type { AdminDashboard, CalendarEventOut, ParentDashboard, StudentDashboar
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState } from "@schoolos/ui";
 import { CalendarCheck, Check, Circle } from "lucide-react";
 import Link from "next/link";
+import { Agenda } from "@/components/academics/agenda";
 import { LoadError, LoadingRows } from "@/components/workspace/states";
 import { api } from "@/lib/api";
 import { useAsync } from "@/lib/use-async";
@@ -42,6 +43,70 @@ function DayHeading({ today, closure, isWorkingDay }: { today: string; closure: 
       <p className="text-sm font-medium text-muted-foreground">{formatDayLong(today)}</p>
       {!isWorkingDay ? <ClosedDay closure={closure} /> : null}
     </div>
+  );
+}
+
+/** Academic work waiting for an administrator: marks to approve, results and cards to publish. */
+function AcademicQueue() {
+  const { data } = useAsync(
+    () =>
+      Promise.all([api.marks.registers(), api.exams.list(), api.reportCards.runs({ status: "in_review" })]).then(
+        ([registers, exams, runs]) => ({
+          marks: registers.filter((r) => r.marks_status === "submitted" || r.marks_status === "under_review").length,
+          drafts: exams.filter((e) => e.status === "draft").length,
+          cards: runs.length,
+        }),
+      ),
+    [],
+  );
+  if (!data) return null;
+  return (
+    <>
+      {(
+        [
+          ["Marks to approve", "/app/marks", data.marks],
+          ["Report cards to review", "/app/report-cards", data.cards],
+          ["Exams not published yet", "/app/exams", data.drafts],
+        ] as const
+      ).map(([label, href, n]) => (
+        <Link key={href} className="flex justify-between hover:underline" href={href}>
+          <span>{label}</span> <Badge tone={n ? "warning" : "neutral"}>{n}</Badge>
+        </Link>
+      ))}
+    </>
+  );
+}
+
+/** Marks and submissions waiting for a teacher. */
+function TeacherQueue() {
+  const { data, error, reload } = useAsync(() => api.analytics.teacher(), []);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Marking</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-2 text-sm">
+        {error ? <LoadError error={error} onRetry={reload} /> : null}
+        {data ? (
+          <>
+            <Link className="flex justify-between hover:underline" href="/app/assignments">
+              <span>Submissions to review</span> <Badge tone={data.to_review ? "warning" : "neutral"}>{data.to_review}</Badge>
+            </Link>
+            {data.pending_marks.length === 0 ? <p className="text-muted-foreground">No exam marks waiting for you.</p> : null}
+            {data.pending_marks.slice(0, 5).map((r) => (
+              <Link key={r.sitting_id} className="flex justify-between gap-2 hover:underline" href={`/app/marks/${r.sitting_id}`}>
+                <span>
+                  {r.exam_name}: {r.section_label} {r.subject_name}
+                </span>
+                <span className="tabular-nums text-muted-foreground">
+                  {r.entered}/{r.students} entered
+                </span>
+              </Link>
+            ))}
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -153,6 +218,7 @@ export function AdminHome() {
             <CardTitle>Waiting for you</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-2 text-sm">
+            <AcademicQueue />
             <Link className="flex justify-between hover:underline" href="/app/leave">
               <span>Student leave requests</span>{" "}
               <Badge tone={data.pending_student_leave ? "warning" : "neutral"}>{data.pending_student_leave}</Badge>
@@ -278,7 +344,8 @@ export function TeacherHome() {
             </Button>
           </CardContent>
         </Card>
-        <Upcoming events={data.upcoming_events} />
+        <TeacherQueue />
+        <Agenda limit={8} />
       </div>
     </>
   );
@@ -328,7 +395,7 @@ export function StudentHome() {
             )}
           </CardContent>
         </Card>
-        <Upcoming events={data.upcoming_events} />
+        <Agenda limit={8} />
       </div>
       <p className="mt-6 text-sm text-muted-foreground">To check in with a class QR code, use the SchoolOS app on your phone.</p>
     </>
@@ -379,14 +446,23 @@ export function ParentHome() {
                   <Button asChild size="sm" variant="secondary">
                     <Link href={`/app/leave?student=${c.student_id}`}>Request leave</Link>
                   </Button>
+                  <Button asChild size="sm" variant="secondary">
+                    <Link href={`/app/assignments?student=${c.student_id}`}>Assignments</Link>
+                  </Button>
+                  <Button asChild size="sm" variant="secondary">
+                    <Link href={`/app/results?student=${c.student_id}`}>Results</Link>
+                  </Button>
                 </div>
               </CardContent>
             </Card>
           ))}
         </div>
       )}
-      <div className="mt-6">
-        <Upcoming events={data.upcoming_events} />
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        {data.children.length === 0 ? <Upcoming events={data.upcoming_events} /> : null}
+        {data.children.map((c) => (
+          <Agenda key={c.student_id} studentId={c.student_id} title={`Coming up for ${c.full_name}`} limit={8} />
+        ))}
       </div>
     </>
   );

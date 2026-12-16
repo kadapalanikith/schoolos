@@ -15,10 +15,11 @@ from sqlalchemy import select
 
 from app.auth import credentials
 from app.core.config import get_settings
+from app.core.logging import configure_logging
 from app.core.security import new_token, token_hash
 from app.db.session import dispose_engine, scoped_session
 from app.models import AccountToken, PlatformRoleAssignment, User
-from app.services import retention
+from app.services import jobs, retention
 from app.services.audit import Actor, record_platform
 
 
@@ -69,6 +70,16 @@ async def purge_expired() -> dict[str, int]:
     return result
 
 
+async def work(*, once: bool) -> str:
+    from app.services import notices  # noqa: F401 (registers the job handlers)
+
+    if not once:
+        await jobs.run_worker()
+    done = await jobs.run_due_jobs()
+    await dispose_engine()
+    return f"jobs done: {done}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -82,7 +93,15 @@ def main(argv: list[str] | None = None) -> int:
         "purge-expired",
         help="Erase data past its retention period (run daily from a scheduler)",
     )
+    w = sub.add_parser("run-worker", help="Deliver notifications and run other background jobs")
+    w.add_argument("--once", action="store_true", help="Run what is due now, then stop")
     args = parser.parse_args(argv)
+    if args.command == "run-worker":
+        configure_logging(get_settings().log_level)
+        try:
+            print(asyncio.run(work(once=args.once)))
+        except KeyboardInterrupt:
+            print("worker stopped")
     if args.command == "purge-expired":
         for name, count in asyncio.run(purge_expired()).items():
             print(f"{name}: {count}")

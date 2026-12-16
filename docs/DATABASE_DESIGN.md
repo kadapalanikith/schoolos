@@ -9,7 +9,9 @@
 
 - **M2 / P2** (`20261214_0004_school_operations.py`): 22 tenant tables for configuration, academic structure, enrollments, timetable, attendance, leave and import; `students` extended; trigger `app.guard_timetable_slot`. Upgrade/downgrade round trip verified with data. See §4.4–4.5.
 
-Everything marked *(P3)* below is still design.
+- **M3** (`20261216_0006_academics.py`): 20 tenant tables for assignments, examinations, marks, results, report cards, notices and jobs. See §4.6.
+
+Everything marked *(later)* below is still design.
 
 ## 1. Conventions
 
@@ -52,7 +54,16 @@ schools ─┬─ school_settings (1:1)
          ├─ leave_requests (student xor staff membership)
          ├─ import_batches
          ├─ memberships ── users (global)
-         ├─ (P3) exams ── marks · fee_structures ── dues ── receipts · notices · consents
+         ├─ academic_settings (1:1) · grading_schemes (year, optional subject)
+         ├─ assignments ─┬─ submissions ── submission_events (append-only)
+         │               └─ academic_files (an assignment's xor a submission's)
+         ├─ exam_types ── exams ─┬─ exam_papers ── exam_sittings ── exam_marks ── marks_history (append-only)
+         │                       ├─ exam_schedule_changes (append-only)
+         │                       └─ result_publications ── exam_results (immutable)
+         ├─ report_card_runs ─┬─ report_card_exams ── result_publications
+         │                    └─ report_cards (immutable once published)
+         ├─ notifications ── memberships · background_jobs
+         ├─ (later) fee_structures ── dues ── receipts · announcements · consents
          └─ audit_events (append-only)
 ```
 QR tokens are not stored: they are derived from `attendance_sessions.qr_nonce` (TD-037).
@@ -158,12 +169,26 @@ and restores the column width. The round trip was verified with data (TESTING_RE
 
 Partitioning `attendance_records` by month remains planned until volume requires it.
 
-### 4.6 Exams, fees, notices *(P3)*: outline
+### 4.6 M3 academics (migration 0006) {#m3-academics}
 
-- `exams`, `exam_subjects` (max marks, date), `marks` (uq school, exam_subject, student; `entered_by`, `published_at`), `grading_schemes`, `report_cards` (file reference, generated_at).
-- `fee_structures`, `fee_items`, `student_fee_dues`, `concessions`, `payments`, `receipts` (receipt number sequence per school, cancellation with reason and audit).
-- `notices`, `notice_audiences` (school/class/section/student), `notice_receipts` (delivered, read, acknowledged), `notification_outbox` (for the worker).
-- `files` (school_id, storage key, content type, size, sha256, uploaded_by, scan_status) for all uploads.
+| Tables | Purpose | Main guarantees in the database |
+|---|---|---|
+| `academic_settings`, `grading_schemes` | A school's rules, logo and grades | One active scheme per year and subject; old schemes are archived, not edited |
+| `assignments`, `submissions`, `submission_events` | Work set, handed in and reviewed | One submission per student; each attempt kept |
+| `academic_files` | Attachments and student files | Belongs to exactly one record; 5 MB limit |
+| `exam_types`, `exams`, `exam_papers` | Examination structure | Maximum marks can't change once marks exist |
+| `exam_sittings` | One section sitting one paper, and its marks register | Exclusion constraints: no overlap for a section, room or supervisor. Only listed workflow steps |
+| `exam_schedule_changes` | Why a published timetable changed | Append-only |
+| `exam_marks`, `marks_history` | Marks, absences and exemptions; who changed what | Within 0 and the maximum; refused while the register is locked; history append-only |
+| `result_publications`, `exam_results` | Published results and the rules used | Immutable; one current version per exam and section |
+| `report_card_runs`, `report_card_exams`, `report_cards` | Report cards | Figures never change; a run needs review before publishing |
+| `notifications`, `background_jobs` | Notices and the outbox | Unique key per school; notice links stay inside the app |
+
+Every table has forced RLS, `school_id` in every foreign key, and grants for `schoolos_app` only where needed. `DELETE` is granted on `assignments`, `academic_files`, `exam_papers`, `exam_sittings`, `notifications` and `background_jobs`. The API deletes only drafts, unsubmitted files, papers without marks and expired rows.
+
+**Data preservation:** 0006 only adds tables and functions. Existing rows aren't touched. It ran up, down and up again, and also as a non-superuser owner.
+
+*(later)* Fees (`fee_structures`, `student_fee_dues`, `payments`, `receipts`), announcements with audiences and acknowledgement, and consent records are still design.
 
 ### 4.7 Audit (implemented)
 
@@ -178,5 +203,7 @@ Partitioning `attendance_records` by month remains planned until volume requires
 Every tenant table is indexed on `school_id` (RLS predicate), plus composite indexes that lead with `school_id` for the main access paths, e.g. `attendance_records(school_id, student_id, marked_at)` and `attendance_sessions(school_id, section_id, date)`. Query plans for the parent and teacher home screens are verified with `EXPLAIN` in P2.
 
 ## 6. Retention *(policy detail in SECURITY_REQUIREMENTS.md)*
+
+Automated today by `purge-expired`: import previews, check-in addresses (400 days), notices (180 days) and finished jobs (30 days). Submissions, marks and report cards have no period yet; it needs legal advice.
 
 Retention jobs delete or anonymise per school policy and legal requirements. Audit events are retained longer than operational data. Every deletion job is itself audited.

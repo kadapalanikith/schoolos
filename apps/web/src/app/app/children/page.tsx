@@ -1,6 +1,7 @@
 "use client";
 
-import { Avatar, Callout, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@schoolos/ui";
+import { Avatar, Button, Callout, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@schoolos/ui";
+import Link from "next/link";
 import { PageHeader } from "@/components/workspace/page-header";
 import { LoadError, LoadingRows, RequirePermission } from "@/components/workspace/states";
 import { api } from "@/lib/api";
@@ -34,8 +35,23 @@ export default function ChildrenPage() {
                 </div>
               </CardHeader>
               <CardContent className="text-sm text-muted-foreground">
-                {c.school_name} · verified {formatDate(c.verified_at)}. Attendance and marks will appear here as your school starts using
-                them.
+                {c.school_name} · verified {formatDate(c.verified_at)}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {(
+                    [
+                      ["Assignments", "assignments"],
+                      ["Exams", "exams"],
+                      ["Results", "results"],
+                      ["Attendance", "attendance"],
+                    ] as const
+                  ).map(([label, path]) => (
+                    <Button key={path} asChild size="sm" variant="secondary">
+                      <Link href={`/app/${path}?student=${c.student_id}`} aria-label={`${label}, ${c.full_name}`}>
+                        {label}
+                      </Link>
+                    </Button>
+                  ))}
+                </div>
               </CardContent>
             </Card>
           ))}

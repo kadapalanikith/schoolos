@@ -1,17 +1,20 @@
-"""Generate packages/types/src/operations.ts from the M2 Pydantic schemas.
+"""Generate packages/types/src/operations.ts and academics.ts from the Pydantic schemas.
 
 The API's models are the single source of truth: run this after changing
-app/schemas/ops.py. tests/test_m2_types_sync.py fails if the checked-in file is stale.
+app/schemas/ops.py or academics.py. tests/test_m2_types_sync.py fails if a checked-in file is
+stale.
 
     uv run --no-sync python scripts/gen_ops_types.py [--check]
 """
 
 from __future__ import annotations
 
+import importlib
 import inspect
 import sys
 import typing
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 from pydantic import BaseModel
@@ -19,17 +22,17 @@ from pydantic.json_schema import models_json_schema
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-OUT = ROOT / "packages" / "types" / "src" / "operations.ts"
+SRC = ROOT / "packages" / "types" / "src"
+OUT = SRC / "operations.ts"
+OUTPUTS = {"ops": OUT, "academics": SRC / "academics.ts"}
 
-HEADER = """// GENERATED from apps/api/app/schemas/ops.py by apps/api/scripts/gen_ops_types.py.
+HEADER = """// GENERATED from apps/api/app/schemas/{module}.py by apps/api/scripts/gen_ops_types.py.
 // Do not edit by hand: change the Pydantic schema and regenerate.
 
 """
 
 
-def _models() -> list[type[BaseModel]]:
-    from app.schemas import ops
-
+def _models(ops: ModuleType) -> list[type[BaseModel]]:
     out = []
     for name, obj in vars(ops).items():
         if (
@@ -43,9 +46,7 @@ def _models() -> list[type[BaseModel]]:
     return out
 
 
-def _aliases() -> dict[str, str]:
-    from app.schemas import ops
-
+def _aliases(ops: ModuleType) -> dict[str, str]:
     out = {}
     for name, obj in vars(ops).items():
         if typing.get_origin(obj) is typing.Literal:
@@ -87,18 +88,19 @@ def ts(schema: dict[str, Any], literal_names: dict[str, str]) -> str:
     return "unknown"
 
 
-def render() -> str:
-    literal_names = _aliases()
-    from app.schemas.ops import Strict
+def render(module: str = "ops") -> str:
+    from app.schemas.common import Strict
 
-    models = _models()
+    source = importlib.import_module(f"app.schemas.{module}")
+    literal_names = _aliases(source)
+    models = _models(source)
     inputs = {m.__name__ for m in models if issubclass(m, Strict)}
     _, top = models_json_schema(
         [(m, "validation" if m.__name__ in inputs else "serialization") for m in models],
         ref_template="#/$defs/{model}",
     )
     defs: dict[str, Any] = top["$defs"]
-    lines = [HEADER]
+    lines = [HEADER.format(module=module)]
     for name, value in literal_names.items():
         lines.append(f"export type {name} = {value};\n")
     lines.append("\n")
@@ -122,15 +124,16 @@ def render() -> str:
 
 
 def main() -> int:
-    text = render()
-    if "--check" in sys.argv:
-        current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
-        if current != text:
-            print("operations.ts is stale; run scripts/gen_ops_types.py", file=sys.stderr)
-            return 1
-        return 0
-    OUT.write_text(text, encoding="utf-8", newline="\n")
-    print(f"wrote {OUT.relative_to(ROOT)}")
+    for module, path in OUTPUTS.items():
+        text = render(module)
+        if "--check" in sys.argv:
+            current = path.read_text(encoding="utf-8") if path.exists() else ""
+            if current != text:
+                print(f"{path.name} is stale; run scripts/gen_ops_types.py", file=sys.stderr)
+                return 1
+            continue
+        path.write_text(text, encoding="utf-8", newline="\n")
+        print(f"wrote {path.relative_to(ROOT)}")
     return 0
 
 

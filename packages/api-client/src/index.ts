@@ -89,20 +89,33 @@ export interface RequestOptions {
   body?: unknown;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  /** Overrides the client's timeout: file uploads need longer on slow networks. */
+  timeoutMs?: number;
 }
+
+const UPLOAD_TIMEOUT = 120_000;
 
 function isErrorBody(value: unknown): value is ApiErrorBody {
   return typeof value === "object" && value !== null && "error" in value && typeof (value as ApiErrorBody).error?.code === "string";
 }
 
+const SLASH = 47; // "/".charCodeAt(0)
+
+/** Scans back from the end: linear, unlike /\/+$/, which is quadratic on long runs of slashes. */
+export function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === SLASH) end--;
+  return value.slice(0, end);
+}
+
 export function createApiClient(options: ClientOptions) {
-  const baseUrl = options.baseUrl.replace(/\/+$/, "");
+  const baseUrl = stripTrailingSlashes(options.baseUrl);
   const timeoutMs = options.timeoutMs ?? 20_000;
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
 
   async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), timeoutMs);
+    const timer = setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), init.timeoutMs ?? timeoutMs);
     init.signal?.addEventListener("abort", () => controller.abort(init.signal?.reason), { once: true });
 
     const method = init.method ?? "GET";
@@ -423,6 +436,142 @@ export function createApiClient(options: ClientOptions) {
     reports: {
       get: (kind: ReportKind, q: Query = {}) => get<Ops.Report>(`/api/v1/reports/${kind}`, q),
       csvUrl: (kind: ReportKind, q: Query = {}) => url(`/api/v1/reports/${kind}`, { ...q, format: "csv" }),
+    },
+
+    /** M3: homework. Staff routes manage it, `mine`/`child` routes are the student and guardian side. */
+    homework: {
+      options: () => get<Ops.TeachingOption[]>("/api/v1/assignments/options"),
+      list: (
+        q: {
+          section_id?: string;
+          subject_id?: string;
+          status?: Ops.AssignmentStatus;
+          academic_year_id?: string;
+          q?: string;
+          page?: number;
+          page_size?: number;
+        } = {},
+      ) => get<Page<Ops.HomeworkOut>>("/api/v1/assignments", q),
+      get: (homeworkId: string) => get<Ops.HomeworkOut>(`/api/v1/assignments/${id(homeworkId)}`),
+      create: (body: Ops.HomeworkCreate) => post<Ops.HomeworkOut>("/api/v1/assignments", body),
+      update: (homeworkId: string, body: Ops.HomeworkUpdate) => patch<Ops.HomeworkOut>(`/api/v1/assignments/${id(homeworkId)}`, body),
+      remove: (homeworkId: string) => del<null>(`/api/v1/assignments/${id(homeworkId)}`),
+      step: (homeworkId: string, action: "publish" | "close" | "reopen" | "release") =>
+        post<Ops.HomeworkOut>(`/api/v1/assignments/${id(homeworkId)}/${action}`),
+      limits: () => get<Ops.UploadLimits>("/api/v1/academic-files/limits"),
+      addFile: (homeworkId: string, body: Ops.FileUpload) =>
+        request<Ops.FileOut>(`/api/v1/assignments/${id(homeworkId)}/files`, { method: "POST", body, timeoutMs: UPLOAD_TIMEOUT }),
+      removeFile: (homeworkId: string, fileId: string) => del<null>(`/api/v1/assignments/${id(homeworkId)}/files/${id(fileId)}`),
+      fileUrl: (fileId: string) => url(`/api/v1/academic-files/${id(fileId)}`),
+      submissions: (homeworkId: string) => get<Ops.SubmissionRow[]>(`/api/v1/assignments/${id(homeworkId)}/submissions`),
+      submission: (submissionId: string) => get<Ops.SubmissionDetail>(`/api/v1/submissions/${id(submissionId)}`),
+      review: (submissionId: string, body: Ops.ReviewInput) =>
+        post<Ops.SubmissionDetail>(`/api/v1/submissions/${id(submissionId)}/review`, body),
+      mine: (q: { subject_id?: string; due?: "upcoming" | "past" } = {}) => get<Ops.StudentAssignment[]>("/api/v1/me/assignments", q),
+      child: (studentId: string, q: { subject_id?: string; due?: "upcoming" | "past" } = {}) =>
+        get<Ops.StudentAssignment[]>(`/api/v1/me/children/${id(studentId)}/assignments`, q),
+      mineOne: (homeworkId: string) => get<Ops.StudentAssignment>(`/api/v1/me/assignments/${id(homeworkId)}`),
+      saveWork: (homeworkId: string, body: string) =>
+        put<Ops.StudentAssignment>(`/api/v1/me/assignments/${id(homeworkId)}/submission`, { body }),
+      addWorkFile: (homeworkId: string, body: Ops.FileUpload) =>
+        request<Ops.StudentAssignment>(`/api/v1/me/assignments/${id(homeworkId)}/files`, {
+          method: "POST",
+          body,
+          timeoutMs: UPLOAD_TIMEOUT,
+        }),
+      removeWorkFile: (homeworkId: string, fileId: string) =>
+        del<Ops.StudentAssignment>(`/api/v1/me/assignments/${id(homeworkId)}/files/${id(fileId)}`),
+      submit: (homeworkId: string) => post<Ops.StudentAssignment>(`/api/v1/me/assignments/${id(homeworkId)}/submit`),
+      withdraw: (homeworkId: string) => post<Ops.StudentAssignment>(`/api/v1/me/assignments/${id(homeworkId)}/withdraw`),
+    },
+
+    /** M3: exam types, exams, papers and timetables. */
+    exams: {
+      types: () => get<Ops.ExamTypeOut[]>("/api/v1/exam-types"),
+      createType: (body: Ops.ExamTypeInput) => post<Ops.ExamTypeOut>("/api/v1/exam-types", body),
+      updateType: (typeId: string, body: Ops.ExamTypeUpdate) => patch<Ops.ExamTypeOut>(`/api/v1/exam-types/${id(typeId)}`, body),
+      list: (academic_year_id?: string) => get<Ops.ExamOut[]>("/api/v1/exams", { academic_year_id }),
+      get: (examId: string) => get<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}`),
+      create: (body: Ops.ExamCreate) => post<Ops.ExamDetail>("/api/v1/exams", body),
+      update: (examId: string, body: Ops.ExamUpdate) => patch<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}`, body),
+      addPapers: (examId: string, body: Ops.PapersAdd) => post<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}/papers`, body),
+      updatePaper: (examId: string, paperId: string, body: Ops.PaperUpdate) =>
+        patch<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}/papers/${id(paperId)}`, body),
+      removePaper: (examId: string, paperId: string) => del<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}/papers/${id(paperId)}`),
+      schedule: (examId: string, body: Ops.ScheduleUpdate) => put<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}/schedule`, body),
+      generate: (examId: string, body: Ops.ScheduleGenerate) => post<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}/schedule/generate`, body),
+      publish: (examId: string) => post<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}/publish`),
+      cancel: (examId: string, reason: string) => post<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}/cancel`, { reason }),
+      mine: () => get<Ops.ExamSlot[]>("/api/v1/me/exams"),
+      child: (studentId: string) => get<Ops.ExamSlot[]>(`/api/v1/me/children/${id(studentId)}/exams`),
+    },
+
+    /** M3: marks registers, approval and published results. */
+    marks: {
+      registers: (q: { exam_id?: string; status?: Ops.MarksStatus } = {}) => get<Ops.RegisterOut[]>("/api/v1/marks/registers", q),
+      register: (sittingId: string) => get<Ops.RegisterDetail>(`/api/v1/marks/registers/${id(sittingId)}`),
+      save: (sittingId: string, body: Ops.MarksSave) => put<Ops.RegisterDetail>(`/api/v1/marks/registers/${id(sittingId)}`, body),
+      submit: (sittingId: string) => post<Ops.RegisterDetail>(`/api/v1/marks/registers/${id(sittingId)}/submit`),
+      review: (sittingId: string, body: Ops.RegisterReview) =>
+        post<Ops.RegisterDetail>(`/api/v1/marks/registers/${id(sittingId)}/review`, body),
+      publishResults: (examId: string, body: Ops.ResultsPublish) =>
+        post<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}/results/publish`, body),
+      withdrawResults: (examId: string, body: Ops.ResultsWithdraw) =>
+        post<Ops.ExamDetail>(`/api/v1/exams/${id(examId)}/results/withdraw`, body),
+      results: (examId: string, sectionId: string, version?: number) =>
+        get<Ops.SectionResults>(`/api/v1/exams/${id(examId)}/results/${id(sectionId)}`, { version }),
+      mine: () => get<Ops.ResultOut[]>("/api/v1/me/results"),
+      child: (studentId: string) => get<Ops.ResultOut[]>(`/api/v1/me/children/${id(studentId)}/results`),
+    },
+
+    /** M3: grading schemes and academic policy. */
+    grading: {
+      settings: () => get<Ops.AcademicSettingsOut>("/api/v1/school/academic-settings"),
+      updateSettings: (body: Ops.AcademicSettingsUpdate) => patch<Ops.AcademicSettingsOut>("/api/v1/school/academic-settings", body),
+      uploadLogo: (content_base64: string) => put<Ops.AcademicSettingsOut>("/api/v1/school/academic-settings/logo", { content_base64 }),
+      removeLogo: () => del<Ops.AcademicSettingsOut>("/api/v1/school/academic-settings/logo"),
+      logoUrl: (version?: string) => url("/api/v1/school/academic-settings/logo", { v: version }),
+      schemes: (q: { academic_year_id?: string; include_archived?: boolean } = {}) =>
+        get<Ops.GradingSchemeOut[]>("/api/v1/school/grading-schemes", q),
+      setScheme: (body: Ops.GradingSchemeSet) => put<Ops.GradingSchemeOut>("/api/v1/school/grading-schemes", body),
+      archiveScheme: (schemeId: string) => post<Ops.GradingSchemeOut>(`/api/v1/school/grading-schemes/${id(schemeId)}/archive`),
+    },
+
+    /** M3: report card runs, cards and their PDFs. */
+    reportCards: {
+      runs: (q: { section_id?: string; status?: Ops.RunStatus } = {}) => get<Ops.RunOut[]>("/api/v1/report-cards/runs", q),
+      createRun: (body: Ops.RunCreate) => request<Ops.RunDetail>("/api/v1/report-cards/runs", { method: "POST", body, timeoutMs: 60_000 }),
+      run: (runId: string) => get<Ops.RunDetail>(`/api/v1/report-cards/runs/${id(runId)}`),
+      step: (runId: string, action: "send" | "publish" | "discard") =>
+        post<Ops.RunDetail>(`/api/v1/report-cards/runs/${id(runId)}/${action}`),
+      returnRun: (runId: string, reason: string) => post<Ops.RunDetail>(`/api/v1/report-cards/runs/${id(runId)}/return`, { reason }),
+      revise: (runId: string, reason: string) => post<Ops.RunDetail>(`/api/v1/report-cards/runs/${id(runId)}/revise`, { reason }),
+      remarks: (cardId: string, body: Ops.RemarksInput) => put<Ops.ReportCardRow>(`/api/v1/report-cards/${id(cardId)}/remarks`, body),
+      card: (cardId: string) => get<Ops.ReportCardOut>(`/api/v1/report-cards/${id(cardId)}`),
+      pdfUrl: (cardId: string) => url(`/api/v1/report-cards/${id(cardId)}/pdf`),
+      runPdfUrl: (runId: string) => url(`/api/v1/report-cards/runs/${id(runId)}/pdf`),
+      mine: () => get<Ops.ReportCardListItem[]>("/api/v1/me/report-cards"),
+      child: (studentId: string) => get<Ops.ReportCardListItem[]>(`/api/v1/me/children/${id(studentId)}/report-cards`),
+    },
+
+    /** M3: figures calculated from published results. */
+    analytics: {
+      trend: (q: { class_id?: string; academic_year_id?: string } = {}) => get<Ops.TrendPoint[]>("/api/v1/analytics/exams", q),
+      exam: (examId: string) => get<Ops.ExamAnalytics>(`/api/v1/analytics/exams/${id(examId)}`),
+      teacher: () => get<Ops.TeacherAnalytics>("/api/v1/analytics/teacher"),
+      student: (studentId: string) => get<Ops.StudentProgress>(`/api/v1/analytics/students/${id(studentId)}`),
+      mine: () => get<Ops.StudentProgress>("/api/v1/me/progress"),
+      child: (studentId: string) => get<Ops.StudentProgress>(`/api/v1/me/children/${id(studentId)}/progress`),
+    },
+
+    /** M3: in-app notices, the personal agenda and the background worker's health. */
+    notices: {
+      list: (q: { unread_only?: boolean; limit?: number } = {}) => get<Ops.NotificationList>("/api/v1/me/notifications", q),
+      read: (noticeId: string) => post<Ops.NotificationList>(`/api/v1/me/notifications/${id(noticeId)}/read`),
+      readAll: () => post<Ops.NotificationList>("/api/v1/me/notifications/read-all"),
+      agenda: (q: { from?: string; to?: string; student_id?: string } = {}) => get<Ops.AgendaItem[]>("/api/v1/me/agenda", q),
+      jobs: () => get<Ops.JobsHealth>("/api/v1/school/jobs"),
+      retryJob: (jobId: string) => post<Ops.JobsHealth>(`/api/v1/school/jobs/${id(jobId)}/retry`),
     },
   };
 }

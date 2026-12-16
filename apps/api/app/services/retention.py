@@ -10,16 +10,19 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import CursorResult, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import scoped_session
-from app.models import AttendanceRecord, ImportBatch, School
+from app.models import AttendanceRecord, BackgroundJob, ImportBatch, Notification, School
 from app.services.audit import Actor, record_platform
 
 # Not shorter: rule 8(3) of the DPDP Rules, 2025 requires logs and associated traffic data to be
 # kept for at least one year (in force from 13 May 2027).
 CHECK_IN_IP_DAYS = 400
+# Notices only point to things that stay available elsewhere; finished jobs have no use at all.
+NOTICE_DAYS = 180
+FINISHED_JOB_DAYS = 30
 
 
 def _count(result: Any) -> int:
@@ -40,7 +43,7 @@ async def purge_expired() -> dict[str, int]:
     """Every school, each in its own tenant transaction (row-level security stays on)."""
     async with scoped_session(scope="platform") as db:
         schools: list[uuid.UUID] = list((await db.execute(select(School.id))).scalars())
-    totals = {"import_previews": 0, "check_in_addresses": 0}
+    totals = {"import_previews": 0, "check_in_addresses": 0, "notices": 0, "finished_jobs": 0}
     cutoff = datetime.now(UTC) - timedelta(days=CHECK_IN_IP_DAYS)
     for school_id in schools:
         async with scoped_session(school_id=school_id) as db:
@@ -53,6 +56,22 @@ async def purge_expired() -> dict[str, int]:
                         AttendanceRecord.marked_at < cutoff,
                     )
                     .values(check_in_ip=None)
+                )
+            )
+            now = datetime.now(UTC)
+            totals["notices"] += _count(
+                await db.execute(
+                    delete(Notification).where(
+                        Notification.created_at < now - timedelta(days=NOTICE_DAYS)
+                    )
+                )
+            )
+            totals["finished_jobs"] += _count(
+                await db.execute(
+                    delete(BackgroundJob).where(
+                        BackgroundJob.status == "done",
+                        BackgroundJob.finished_at < now - timedelta(days=FINISHED_JOB_DAYS),
+                    )
                 )
             )
     async with scoped_session(scope="platform") as db:

@@ -107,9 +107,9 @@ tests/               pytest (app tests + real-Postgres RLS tests)
 
 **Why not schema-per-tenant or database-per-tenant?** Thousands of small schools make per-tenant schemas expensive to migrate and operate. Shared schema plus RLS gives strong isolation with one migration path. A very large tenant could later move to a dedicated database with the same schema. See TD-002.
 
-## 7. Background jobs *(planned P2/P3)*
+## 7. Background jobs
 
-Redis is provisioned now and checked by readiness. The worker runs as a separate process from the same codebase for absence notifications, report-card PDFs, imports and SMS/push fan-out. The library choice (Celery, Dramatiq, arq, SAQ) is deferred to P2 and will be recorded as an ADR. Requirements: retries with backoff, idempotent tasks, tenant context passed explicitly and re-validated, dead-letter visibility.
+Built in M3 (TD-046). Jobs are rows in PostgreSQL, written with the change they belong to. A separate process from the same codebase runs them: `python -m app.cli run-worker`. Each job runs in its school's own RLS context, is safe to repeat, is retried with growing delays, and stays visible to administrators if it fails. Today it delivers academic notices and due-date reminders. See [M3_ACADEMIC_EXPERIENCE.md](./architecture/M3_ACADEMIC_EXPERIENCE.md#8-notices-and-background-work).
 
 ## 8. Configuration and environments
 
