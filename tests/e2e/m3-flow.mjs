@@ -3,7 +3,6 @@
 // result, assignment and report card is created through the product itself.
 // See docs/TESTING_REPORT.md for how to run it.
 /* eslint-disable no-console -- a CLI test runner reports progress on stdout */
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,23 +10,17 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import otplib from "otplib";
+import { PASSWORD, python, redact, requireSafeTargets, retireAccounts, runSeed } from "./e2e-env.mjs";
 
 const { authenticator } = otplib;
 const API = process.env.E2E_API_URL ?? "http://127.0.0.1:8000";
 const WEB = process.env.E2E_WEB_URL ?? "http://localhost:3200";
-const API_DIR = fileURLToPath(new URL("../../apps/api", import.meta.url));
 const SHOTS = process.env.E2E_SHOTS_DIR ?? join(tmpdir(), "schoolos-m3-shots");
 mkdirSync(SHOTS, { recursive: true });
 const shot = async (p, name) => {
   await p.waitForLoadState("networkidle");
   await p.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
 };
-const python = (...args) =>
-  execFileSync("uv", ["run", "--no-sync", "python", ...args], {
-    cwd: API_DIR,
-    env: { ...process.env, DISABLE_SQLALCHEMY_CEXT_RUNTIME: "1" },
-    encoding: "utf8",
-  });
 
 const L = (t) => new RegExp(`^${t.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\s*\\*?$`);
 const results = [];
@@ -48,8 +41,8 @@ const ymd = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }
 const today = ymd(new Date());
 const plusDays = (n) => ymd(new Date(Date.now() + n * 86400000));
 
-if (!process.env.SCHOOLOS_SECRET_KEY) throw new Error("Set SCHOOLOS_SECRET_KEY to the same value the API server uses.");
-const seed = JSON.parse(python("../../tests/e2e/m3_seed.py").trim().split("\n").at(-1));
+requireSafeTargets(API, WEB);
+const seed = runSeed("m3_seed.py");
 
 const lastStep = new Map();
 const stepNow = () => Math.floor(Date.now() / 30000);
@@ -64,7 +57,7 @@ async function freshTotp(secret) {
 async function signIn(page, identifier, secret) {
   await page.goto(`${WEB}/login`);
   await page.getByLabel(L("Email or login ID")).fill(identifier);
-  await page.getByLabel(L("Password")).fill(seed.password);
+  await page.getByLabel(L("Password")).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   if (secret) {
     await page.getByLabel(L("Authenticator code")).fill(await freshTotp(secret));
@@ -252,7 +245,7 @@ try {
   await button(admin, "Publish timetable").click();
   await admin.getByRole("heading", { name: "Results" }).waitFor();
   await shot(admin, "m3-03-exam-published");
-  python("-m", "app.cli", "run-worker", "--once");
+  python(["-m", "app.cli", "run-worker", "--once"]);
   await student.goto(`${WEB}/app/exams`);
   await student.getByText("Unit test 1").first().waitFor();
   await student.getByText("Mathematics").first().waitFor();
@@ -676,11 +669,12 @@ try {
   assert(errors.length === 0, errors.join("\n"));
   pass();
 } catch (e) {
-  console.error(`\n✗ ${results.at(-1)?.name}\n`, e);
+  console.error(`\n✗ ${results.at(-1)?.name}\n`, redact(e));
   for (const [i, ctx] of browser.contexts().entries())
     for (const p of ctx.pages()) await p.screenshot({ path: join(SHOTS, `failure-${i}.png`), fullPage: true }).catch(() => undefined);
   process.exitCode = 1;
 } finally {
   await browser.close();
   console.log(`\n${results.filter((r) => r.ok).length}/${results.length} steps passed`);
+  if (!retireAccounts([seed.a.admin.email, seed.b.admin.email])) process.exitCode = 1;
 }

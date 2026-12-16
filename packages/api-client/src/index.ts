@@ -99,8 +99,17 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
   return typeof value === "object" && value !== null && "error" in value && typeof (value as ApiErrorBody).error?.code === "string";
 }
 
+const SLASH = 47; // "/".charCodeAt(0)
+
+/** Scans back from the end: linear, unlike /\/+$/, which is quadratic on long runs of slashes. */
+export function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === SLASH) end--;
+  return value.slice(0, end);
+}
+
 export function createApiClient(options: ClientOptions) {
-  const baseUrl = options.baseUrl.replace(/\/+$/, "");
+  const baseUrl = stripTrailingSlashes(options.baseUrl);
   const timeoutMs = options.timeoutMs ?? 20_000;
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
 

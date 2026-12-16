@@ -108,7 +108,7 @@ Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Imple
 | 15 | Workspace routing `/[school]/[role]` (roadmap wording) | 🟡 changed | Implemented as `/app/...` with the active school/role held in the **server-side session**, so no school id ever appears in, or is trusted from, the URL. Recorded as a deliberate deviation |
 | 16 | Mobile sign-in (OTP/password/MFA), SecureStore tokens, single-flight refresh, workspace switcher, parent children, account | 🟡 | Typecheck and Android bundle ✅; **not run on a device or emulator** |
 | 17 | OpenAPI → generated TS client | 🟡 | `@schoolos/api-client` is a **hand-written** typed client with contract types in `@schoolos/types` (6 tests). Generation from OpenAPI is not built |
-| 18 | CI with audit scanning | 🟡 | `dependency-audit` job runs and passes on GitHub (run 49377919742). CodeQL added and passing with 0 alerts (run [49568432336](https://github.com/kadapalanikith/schoolos/actions/runs/49568432336)). Dependabot configured; starts once merged |
+| 18 | CI with audit scanning | 🟡 | `dependency-audit` job runs and passes on GitHub (run 49377919742). CodeQL added; its first scan of `main` opened 3 alerts, now [triaged](./security/CODEQL_TRIAGE.md). Dependabot configured; starts once merged |
 | 19 | Documentation | ✅ | TECHNICAL_DECISIONS TD-019–032, SECURITY_REQUIREMENTS, DATABASE_DESIGN, USER_ROLES_AND_PERMISSIONS, SMS_PROVIDER_MSG91, TESTING_REPORT, HANDOFF, PHASE_P1_COMPLETION_REPORT |
 
 ## Built code: what works

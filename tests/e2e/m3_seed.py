@@ -6,7 +6,8 @@ grades, exams, marks, results, assignments, report cards) is created by the flow
 
 Run from apps/api (it uses the app's own security functions and the runtime database role):
     uv run --no-sync python ../../tests/e2e/m3_seed.py
-Prints one JSON line with the identities the flow needs.
+The runner passes the password in SCHOOLOS_E2E_PASSWORD; seed_guard.py decides whether seeding is
+allowed. Prints one JSON line with the identities the flow needs, never the password.
 """
 
 import asyncio
@@ -17,10 +18,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd()))
 
+from seed_guard import SeedRefusedError, require_seed_password
 from sqlalchemy import update
 
 from app.db.session import scoped_session
-from app.main import create_app
 from app.models import AcademicYear, School, User
 from tests.helpers import PASSWORD, Person, make_client
 from tests.m2_helpers import World, build_world, ok
@@ -46,8 +47,12 @@ async def rename(w: World, school: str, people: dict[str, str]) -> None:
 
 
 async def main() -> None:
+    if require_seed_password() != PASSWORD:
+        raise SeedRefusedError("the test helpers didn't pick up the run's password.")
+    from app.main import create_app  # builds the app on import, so only after the checks
+
     app = create_app()
-    out: dict[str, object] = {"password": PASSWORD}
+    out: dict[str, object] = {}
     for key, school, people in (
         (
             "a",

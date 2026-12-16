@@ -113,6 +113,8 @@ def derive_key(purpose: str) -> bytes:
 
 
 def keyed_hash(purpose: str, *parts: str) -> str:
+    """Fast keyed MAC for random tokens, one-time codes and lookup keys. Never for passwords:
+    those go through hash_password (Argon2id)."""
     msg = "\x1f".join(parts).encode()
     return hmac.new(derive_key(purpose), msg, hashlib.sha256).hexdigest()
 

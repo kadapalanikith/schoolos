@@ -3,24 +3,21 @@
 // -> revoke, suspend, sign-out. Runs against the real API (development mode, dev SMS/email outboxes),
 // the web app and the marketing site, in system Chrome. See docs/TESTING_REPORT.md for how to run it.
 /* eslint-disable no-console -- a CLI test runner reports progress on stdout */
-import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import otplib from "otplib";
+import { PASSWORD, python, redact, requireSafeTargets, retireAccounts } from "./e2e-env.mjs";
 
 const { authenticator } = otplib;
 const API = process.env.E2E_API_URL ?? "http://127.0.0.1:8000";
 const WEB = process.env.E2E_WEB_URL ?? "http://localhost:3200";
 const MKT = process.env.E2E_MARKETING_URL ?? "http://localhost:3100";
-const API_DIR = fileURLToPath(new URL("../../apps/api", import.meta.url));
 const SHOTS = process.env.E2E_SHOTS_DIR ?? join(tmpdir(), "schoolos-e2e-shots");
 mkdirSync(SHOTS, { recursive: true });
 
 const run = Date.now().toString(36);
-const PASSWORD = "Correct-Horse-Battery-42";
 const superEmail = `e2e-super-${run}@example.com`;
 const adminEmail = `e2e-admin-${run}@example.com`;
 const schoolName = `E2E Vidya Mandir ${run}`;
@@ -110,8 +107,7 @@ async function signOut(page) {
   await page.waitForURL(/\/login/);
 }
 
-if (!process.env.SCHOOLOS_SECRET_KEY)
-  throw new Error("Set SCHOOLOS_SECRET_KEY to the same value the API server uses (the CLI derives token hashes from it).");
+requireSafeTargets(API, WEB, MKT);
 const browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL ?? "chrome", headless: !process.env.E2E_HEADED });
 const admin = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await admin.newPage();
@@ -182,20 +178,9 @@ try {
 
   // ── Super admin: provisioned by the operator CLI, activates, enrols MFA ──
   step("Operator CLI provisions a super admin; activation + MFA enrolment");
-  const cliOut = execFileSync(
-    "uv",
-    ["run", "--no-sync", "python", "-m", "app.cli", "create-platform-admin", "--email", superEmail, "--name", "E2E Super Admin"],
-    {
-      cwd: API_DIR,
-      env: {
-        ...process.env,
-        DISABLE_SQLALCHEMY_CEXT_RUNTIME: "1",
-        SCHOOLOS_WEB_APP_URL: WEB,
-        SCHOOLOS_SECRET_KEY: process.env.SCHOOLOS_SECRET_KEY,
-      },
-      encoding: "utf8",
-    },
-  );
+  const cliOut = python(["-m", "app.cli", "create-platform-admin", "--email", superEmail, "--name", "E2E Super Admin"], {
+    SCHOOLOS_WEB_APP_URL: WEB,
+  });
   const activation = cliOut.match(/https?:\/\/\S+\/activate#token=\S+/)?.[0];
   assert(activation, `no activation link in CLI output`);
   await page.goto(activation);
@@ -387,7 +372,7 @@ try {
   assert(consoleErrors.length === 0, consoleErrors.join("\n"));
   pass();
 } catch (e) {
-  console.error("\n✗", e.message);
+  console.error("\n✗", redact(e));
   await page.screenshot({ path: `${SHOTS}failure-admin.png` }).catch(() => {});
   for (const p of browser.contexts().flatMap((c) => c.pages()))
     await p.screenshot({ path: `${SHOTS}failure-${Math.random().toString(36).slice(2, 6)}.png` }).catch(() => {});
@@ -395,5 +380,6 @@ try {
   await browser.close();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} steps passed`);
-  process.exitCode = failed.length ? 1 : 0;
+  const retired = retireAccounts([superEmail, adminEmail]);
+  process.exitCode = failed.length || !retired ? 1 : 0;
 }

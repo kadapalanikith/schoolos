@@ -7,7 +7,8 @@ P1's own E2E already covers registration -> approval -> onboarding, so it isn't 
 
 Run from apps/api (it uses the app's own security functions and the runtime database role):
     uv run --no-sync python ../../tests/e2e/m2_seed.py
-Prints one JSON line with the credentials the flow needs.
+The runner passes the password in SCHOOLOS_E2E_PASSWORD; seed_guard.py decides whether seeding is
+allowed. Prints one JSON line with the identities the flow needs, never the password.
 """
 
 import asyncio
@@ -20,17 +21,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path.cwd()))
 
 import pyotp
+from seed_guard import require_seed_password
 
 from app.core.security import encrypt_secret, hash_password, normalize_phone
 from app.db.session import scoped_session
 from app.models import Membership, School, User, UserCredential
 
-PASSWORD = "Correct-Horse-Battery-42"  # noqa: S105 - local E2E fixture, never a real account
-
 
 async def main() -> None:
+    password = require_seed_password()
     run = secrets.token_hex(3)
-    out: dict[str, object] = {"password": PASSWORD}
+    out: dict[str, object] = {}
     async with scoped_session(scope="platform") as db:
         school = School(
             slug=f"e2e-m2-{run}",
@@ -54,7 +55,7 @@ async def main() -> None:
                 db.add(
                     UserCredential(
                         user_id=u.id,
-                        password_hash=hash_password(PASSWORD),
+                        password_hash=hash_password(password),
                         totp_secret_enc=encrypt_secret(secret, f"totp:{u.id}") if secret else None,
                         totp_enabled_at=datetime.now(UTC) if secret else None,
                     )

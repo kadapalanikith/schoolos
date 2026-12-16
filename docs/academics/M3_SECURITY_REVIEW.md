@@ -36,6 +36,10 @@
 | Sign-out left opened documents in the phone's cache | Report cards could stay on a shared phone | The folder is emptied on sign-out and before each download |
 | "Saved" could disappear on the settings page | Staff might think a change was lost | The message is kept |
 
+### Code scanning
+
+CodeQL found nothing new in M3. Three alerts were already open on `main`. Two are fixed on this branch and one is a verified false positive: [CODEQL_TRIAGE.md](../security/CODEQL_TRIAGE.md). The same review found that the M3 seed script printed a fixed test password, which CodeQL hadn't reported. That is fixed too.
+
 ## 3. Accepted limits
 
 | # | Limit | Level | Before real use |

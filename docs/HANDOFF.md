@@ -1,7 +1,7 @@
 # Handoff
 
 **Date:** 2026-12-16 · **Branch:** `feat/m3-academic-experience` · **Migration head:** `0006`
-**State:** P1, M2 and the readiness audit are merged to `main` (`4db8369`). M3 is complete on its branch, in one commit, and not merged. **M4 has not been started.**
+**State:** P1, M2 and the readiness audit are merged to `main` (`4db8369`). M3 is complete on its branch, with a security-triage commit, and not merged ([PR #7](https://github.com/kadapalanikith/schoolos/pull/7)). **M4 has not been started.**
 **Verdict:** not safe for real student data yet. See the [readiness report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9 and the [M3 security review](./academics/M3_SECURITY_REVIEW.md) §3.
 
 **M3:** [report](./PHASE_M3_COMPLETION_REPORT.md) · [architecture and workflows](./architecture/M3_ACADEMIC_EXPERIENCE.md) · [API](./API_M3.md) · [grading rules](./academics/GRADING_AND_REPORT_CARDS.md) · [security review](./academics/M3_SECURITY_REVIEW.md) · decisions TD-046–055
@@ -63,10 +63,11 @@ cd apps/api
 export SCHOOLOS_DATABASE_URL=postgresql+asyncpg://schoolos_app:schoolos_app_dev@localhost:5442/schoolos
 export SCHOOLOS_MIGRATION_DATABASE_URL=postgresql+asyncpg://schoolos:schoolos_dev@localhost:5442/schoolos
 export SCHOOLOS_REDIS_URL=redis://localhost:6389/15
-uv run --no-sync python -m pytest -q          # 297 tests; without the exports, DB tests fail/skip
+uv run --no-sync python -m pytest -q          # 331 tests; without the exports, DB tests fail/skip
 cd ../.. && pnpm lint && pnpm typecheck && pnpm test
-# E2E: API + web + marketing running; SCHOOLOS_SECRET_KEY must equal the API's key
-pnpm e2e        # P1 (20 steps), M2 (31), M3 (20); `pnpm e2e:m2` or `pnpm e2e:m3` runs one
+# E2E: API + web + marketing running; SCHOOLOS_SECRET_KEY must equal the API's key. It creates accounts
+# in the local database, so it needs SCHOOLOS_E2E_SEED=1; they are suspended again at the end.
+SCHOOLOS_E2E_SEED=1 pnpm e2e        # P1 (20 steps), M2 (31), M3 (20); `pnpm e2e:m2` or `pnpm e2e:m3` runs one
 ```
 
 ### Local environment notes
@@ -94,7 +95,7 @@ pnpm e2e        # P1 (20 steps), M2 (31), M3 (20); `pnpm e2e:m2` or `pnpm e2e:m3
 | `SCHOOLOS_EMAIL_PROVIDER` | `development` | `development` refused in production; `disabled` shows one-time links to admins |
 | `SCHOOLOS_ACADEMIC_EMAILS` | `false` | M3: also email academic notices. Needs an email provider and the worker |
 | Web/marketing `SCHOOLOS_API_URL` | `http://127.0.0.1:8000` | target of the same-origin `/api/v1` rewrite |
-| E2E: `E2E_API_URL`, `E2E_WEB_URL`, `E2E_MARKETING_URL`, `E2E_SHOTS_DIR`, `E2E_BROWSER_CHANNEL`, `E2E_HEADED` | | test runner only |
+| E2E: `SCHOOLOS_E2E_SEED`, `E2E_API_URL`, `E2E_WEB_URL`, `E2E_MARKETING_URL`, `E2E_SHOTS_DIR`, `E2E_BROWSER_CHANNEL`, `E2E_HEADED` | | test runner only |
 
 ## Known issues
 

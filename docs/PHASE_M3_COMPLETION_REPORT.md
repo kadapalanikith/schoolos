@@ -1,7 +1,7 @@
 # Phase M3 completion report: the academic experience
 
 **Date:** 2026-12-16 · **Branch:** `feat/m3-academic-experience` (from `main` at `4db8369`) · **Migration head:** `0006`
-**State:** one local commit. Not pushed, so **GitHub CI has not run on M3**. M4 not started.
+**State:** in [PR #7](https://github.com/kadapalanikith/schoolos/pull/7), not merged. M4 not started.
 
 ## 1. Executive summary
 
@@ -10,7 +10,7 @@ A school can now set and mark homework, run examinations from timetable to publi
 - Families see only published results that belong to them.
 - Every school sets its own grades and pass rules. None are built in.
 - Published results and report cards never change; a correction is a new version with a reason.
-- 297 API tests, 82 JavaScript tests and 71 browser steps pass locally.
+- 331 API tests, 85 JavaScript tests and 71 browser steps pass locally.
 - **Not proven:** the mobile app on a phone, and email delivery through a real provider.
 - **Not safe for real student data yet.** The hosting, consent and legal work in the [readiness report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9 is still needed.
 
@@ -53,16 +53,16 @@ No known critical or high finding. This is the team's own review, not an indepen
 
 | Check | Result |
 |---|---|
-| API suite on a fresh database | ✅ 297 passed |
+| API suite on a fresh database | ✅ 331 passed |
 | ruff, mypy strict, ESLint, Prettier, TypeScript | ✅ |
-| JavaScript unit tests | ✅ 82 passed |
+| JavaScript unit tests | ✅ 85 passed |
 | Web and marketing production builds | ✅ |
 | Browser flows on production builds | ✅ P1 20/20, M2 31/31, M3 20/20 |
 | Accessibility scan (axe) and 360 px layout on M3 screens | ✅ no serious violation, no sideways scroll |
 | API Docker image: worker command and fonts | ✅ |
 | pip-audit / pnpm audit | ✅ none known / 5 moderate, 0 high or critical (unchanged, mobile build tools) |
 | Mobile bundles | ✅ built, **not run** |
-| GitHub CI and CodeQL on M3 | ❔ not run; needs a push |
+| GitHub CI and CodeQL | ✅ passed for `386cbe8`; later commits: see PR #7. [Three older alerts](./security/CODEQL_TRIAGE.md) triaged |
 
 **Report card accuracy:** calculations use exact decimals and are tested at grade limits, with rounding, absences, exemptions, missing marks and weights. In the browser flow, 45/50 and 30/50 gave 75% and grade A on the result, the report card and the analytics. After a correction, the earlier card's PDF was unchanged.
 
@@ -82,7 +82,7 @@ Details: [TESTING_REPORT.md](./TESTING_REPORT.md#m3).
 | 8 | Mobile is implemented | 🟡 built; not run on a device |
 | 9 | Tenant isolation is tested | ✅ |
 | 10 | Migrations are verified | ✅ |
-| 11 | Tests and builds pass | ✅ locally; CI pending a push |
+| 11 | Tests and builds pass | ✅ locally and on GitHub |
 | 12 | Documentation is complete | ✅ |
 | 13 | No unresolved critical or high finding | ✅ none known |
 | 14 | Unverified work is stated | ✅ sections 4, 6 and 8 |
@@ -111,4 +111,4 @@ From the browser test, with invented records, in [`assets/screenshots/m3`](./ass
 
 ## 10. Release readiness
 
-Ready for review and a pull request. The three required checks must pass on GitHub before it can merge. It isn't ready for a school's real records.
+Ready for review in PR #7. The three required checks must pass on GitHub before it can merge. It isn't ready for a school's real records.

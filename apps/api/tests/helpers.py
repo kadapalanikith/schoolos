@@ -1,6 +1,7 @@
 """Integration-test helpers: seed data through the same scoped database contexts the
 application uses (so RLS applies), and drive the real HTTP API."""
 
+import os
 import secrets
 import uuid
 from dataclasses import dataclass, field
@@ -22,7 +23,8 @@ from app.models import (
     UserCredential,
 )
 
-PASSWORD = "correct horse battery staple"
+# Accounts in the pytest database. The E2E seed sets its own random password for each run.
+PASSWORD = os.environ.get("SCHOOLOS_E2E_PASSWORD") or "correct horse battery staple"
 
 
 def rand_ip() -> str:
@@ -270,8 +272,6 @@ async def use_school(client: AsyncClient, membership_id: uuid.UUID) -> dict:
 
 async def owner_sql(sql: str, params: dict | None = None, *, scope: str | None = None) -> list:
     """Run SQL as the table owner (still subject to FORCE RLS) — for assertions only."""
-    import os
-
     from sqlalchemy.ext.asyncio import create_async_engine
 
     engine = create_async_engine(os.environ["SCHOOLOS_MIGRATION_DATABASE_URL"])
