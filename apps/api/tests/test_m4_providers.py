@@ -249,3 +249,85 @@ async def test_sns_rejects_expired_certificate() -> None:
     transport = httpx.MockTransport(lambda _: httpx.Response(200, content=expired_pem))
     assert not await ses.verify_sns(signed, TOPIC, transport)
     assert "https://sns.ap-south-1.amazonaws.com/expired-cert.pem" not in ses._certificates
+
+
+async def test_sns_blocks_ssrf_mismatched_region_redirects_and_oversized_body() -> None:
+    ses._certificates.clear()
+    key = rsa.generate_private_key(65537, 2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "sns.amazonaws.com")])
+    valid_pem = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_after(datetime.now(UTC) + timedelta(days=10))
+        .sign(key, hashes.SHA256())
+        .public_bytes(serialization.Encoding.PEM)
+    )
+
+    def sign_msg(cert_url: str) -> dict[str, Any]:
+        m = {
+            "Type": "Notification",
+            "MessageId": "ssrf-1",
+            "TopicArn": TOPIC,
+            "Message": '{"eventType":"Delivery"}',
+            "Timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            "SignatureVersion": "2",
+            "SigningCertURL": cert_url,
+        }
+        sig = key.sign(ses.signed_text(m), padding.PKCS1v15(), hashes.SHA256())
+        return {**m, "Signature": base64.b64encode(sig).decode()}
+
+    asked: list[str] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        asked.append(str(r.url))
+        if r.url.path == "/redirect.pem":
+            return httpx.Response(
+                302, headers={"location": "https://evil.example/cert.pem"}, content=b""
+            )
+        if r.url.path == "/huge.pem":
+            return httpx.Response(200, content=b"A" * (ses._MAX_CERT_BYTES + 1024))
+        return httpx.Response(200, content=valid_pem)
+
+    transport = httpx.MockTransport(handler)
+
+    # Every malicious or non-canonical URL is rejected BEFORE any HTTP request is made.
+    for bad_url in (
+        "https://sns.us-east-1.amazonaws.com/cert.pem",  # mismatched region vs ap-south-1 TOPIC
+        "https://sns.ap-south-1.amazonaws.com:443/cert.pem",  # explicit port (non-canonical)
+        "https://sns.ap-south-1.amazonaws.com:8443/cert.pem",
+        "https://user:pass@sns.ap-south-1.amazonaws.com/cert.pem",  # credentials
+        "https://sns.ap-south-1.amazonaws.com/cert.pem?x=1",  # query string
+        "https://sns.ap-south-1.amazonaws.com/cert.pem#frag",  # fragment
+        "https://sns.ap-south-1.amazonaws.com/sub/cert.pem",  # subdirectory
+        "https://sns.ap-south-1.amazonaws.com/..cert.pem",  # traversal dots
+        "https://sns.ap-south-1.amazonaws.com/cert.txt",  # non-pem
+        "http://sns.ap-south-1.amazonaws.com/cert.pem",  # plain HTTP
+        "https://sns.ap-south-1.amazonaws.com.evil.example/cert.pem",  # alternate host
+    ):
+        assert not await ses.verify_sns(sign_msg(bad_url), TOPIC, transport), bad_url
+    assert asked == []
+
+    # Redirects are never followed and oversized responses are rejected.
+    assert not await ses.verify_sns(
+        sign_msg("https://sns.ap-south-1.amazonaws.com/redirect.pem"), TOPIC, transport
+    )
+    assert not await ses.verify_sns(
+        sign_msg("https://sns.ap-south-1.amazonaws.com/huge.pem"), TOPIC, transport
+    )
+    assert asked == [
+        "https://sns.ap-south-1.amazonaws.com/redirect.pem",
+        "https://sns.ap-south-1.amazonaws.com/huge.pem",
+    ]
+
+    # Canonical URL matching the trusted Topic ARN region succeeds.
+    assert await ses.verify_sns(
+        sign_msg(
+            "https://sns.ap-south-1.amazonaws.com/SimpleNotificationService-0123456789abcdef.pem"
+        ),
+        TOPIC,
+        transport,
+    )

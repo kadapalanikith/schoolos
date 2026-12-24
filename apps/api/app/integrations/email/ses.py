@@ -128,16 +128,50 @@ class SesProvider:
 
 # ---- events through SNS --------------------------------------------------------------------------
 
-_HOST = re.compile(r"^sns\.[a-z0-9-]{3,30}\.amazonaws\.com$")
+_TOPIC_ARN = re.compile(
+    r"^arn:aws(?:-cn|-us-gov)?:sns:([a-z0-9-]{3,30}):\d{12}:[A-Za-z0-9._-]{1,256}$"
+)
+_CERT_PATH = re.compile(r"^/([A-Za-z0-9][A-Za-z0-9._-]{0,127}\.pem)$")
+_MAX_CERT_BYTES = 32_768
 _CERT_CACHE_MAX = 32
 _CERT_CACHE_TTL = timedelta(hours=24)
 _certificates: dict[str, tuple[rsa.RSAPublicKey, datetime]] = {}
 
 
-def sns_url(url: str) -> bool:
-    """Only Amazon's own SNS address over HTTPS: anything else could be an attacker's server."""
+def sns_region(topic_arn: str) -> str | None:
+    """Derive the AWS region from the trusted, configured SNS Topic ARN."""
+    m = _TOPIC_ARN.match(topic_arn)
+    return m.group(1) if m else None
+
+
+def canonical_sns_cert_url(url: str, topic_arn: str) -> tuple[str, str] | None:
+    """Validate SigningCertURL against the canonical AWS SNS certificate URL for the trusted
+    Topic ARN's region. Returns `(trusted_host, validated_filename)` or None."""
+    region = sns_region(topic_arn)
+    if region is None:
+        return None
     u = urlsplit(url)
-    return u.scheme == "https" and u.port in (None, 443) and bool(_HOST.match(u.hostname or ""))
+    if (
+        u.scheme != "https"
+        or u.username is not None
+        or u.password is not None
+        or u.port is not None
+        or u.query != ""
+        or u.fragment != ""
+    ):
+        return None
+    host = f"sns.{region}.amazonaws.com"
+    if u.hostname != host:
+        return None
+    m = _CERT_PATH.match(u.path)
+    if m is None:
+        return None
+    filename = m.group(1)
+    if ".." in filename:
+        return None
+    if url != f"https://{host}/{filename}":
+        return None
+    return host, filename
 
 
 def signed_text(m: dict[str, Any]) -> bytes:
@@ -149,20 +183,39 @@ def signed_text(m: dict[str, Any]) -> bytes:
     return "".join(f"{n}\n{m[n]}\n" for n in names if m.get(n) is not None).encode()
 
 
-async def _key(url: str, transport: httpx.AsyncBaseTransport | None) -> rsa.RSAPublicKey | None:
-    if not sns_url(url) or not urlsplit(url).path.endswith(".pem"):
+async def _key(
+    url: str, topic_arn: str, transport: httpx.AsyncBaseTransport | None
+) -> rsa.RSAPublicKey | None:
+    parsed = canonical_sns_cert_url(url, topic_arn)
+    if parsed is None:
         return None
+    host, filename = parsed
+    cache_key = f"https://{host}/{filename}"
     now = datetime.now(UTC)
-    cached = _certificates.get(url)
+    cached = _certificates.get(cache_key)
     if cached is not None:
         if cached[1] > now:
             return cached[0]
-        _certificates.pop(url, None)
-    async with httpx.AsyncClient(timeout=5.0, transport=transport) as client:
-        r = await client.get(url)
-    if r.status_code != 200:
-        return None
-    cert = x509.load_pem_x509_certificate(r.content)
+        _certificates.pop(cache_key, None)
+    # Build the request exclusively from the trusted Topic ARN region and validated filename.
+    # Redirects are disabled and response size is bounded to prevent abuse.
+    data = bytearray()
+    async with (
+        httpx.AsyncClient(
+            base_url=f"https://{host}",
+            timeout=httpx.Timeout(5.0, connect=3.0),
+            follow_redirects=False,
+            transport=transport,
+        ) as client,
+        client.stream("GET", f"/{filename}") as r,
+    ):
+        if r.status_code != 200:
+            return None
+        async for chunk in r.aiter_bytes():
+            data.extend(chunk)
+            if len(data) > _MAX_CERT_BYTES:
+                return None
+    cert = x509.load_pem_x509_certificate(bytes(data))
     if cert.not_valid_before_utc > now or cert.not_valid_after_utc <= now:
         return None
     key = cert.public_key()
@@ -174,7 +227,7 @@ async def _key(url: str, transport: httpx.AsyncBaseTransport | None) -> rsa.RSAP
             _certificates.pop(old_url, None)
     while len(_certificates) >= _CERT_CACHE_MAX:
         _certificates.pop(next(iter(_certificates)))
-    _certificates[url] = (key, min(cert.not_valid_after_utc, now + _CERT_CACHE_TTL))
+    _certificates[cache_key] = (key, min(cert.not_valid_after_utc, now + _CERT_CACHE_TTL))
     return key
 
 
@@ -188,7 +241,7 @@ async def verify_sns(
         sent = datetime.fromisoformat(str(m["Timestamp"]).replace("Z", "+00:00"))
         if abs(datetime.now(UTC) - sent) > timedelta(hours=2):
             return False
-        key = await _key(str(m["SigningCertURL"]), transport)
+        key = await _key(str(m["SigningCertURL"]), topic_arn, transport)
         if key is None:
             return False
         algorithm = {"1": hashes.SHA1, "2": hashes.SHA256}[str(m["SignatureVersion"])]()

@@ -91,12 +91,22 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      # Fails on high/critical advisories. Moderate findings are reviewed in
-      # docs/PHASE_M2_PRODUCTION_READINESS_REPORT.md (5 moderate, mobile toolchain only).
-      - run: pnpm audit --audit-level high
+      # Fails on high/critical advisories. Both pnpm audit and pip-audit run independently
+      # so a failure in one never hides the report from the other.
+      - name: pnpm audit (high/critical)
+        id: pnpm_audit
+        continue-on-error: true
+        run: pnpm audit --audit-level high
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: pip-audit (API lockfile)
+        id: pip_audit
+        continue-on-error: true
         working-directory: apps/api
         run: |
           uv export --frozen --no-dev --no-hashes -o requirements-audit.txt
           uvx pip-audit -r requirements-audit.txt --disable-pip --no-deps
+      - name: Enforce dependency audit gate
+        if: steps.pnpm_audit.outcome == 'failure' || steps.pip_audit.outcome == 'failure'
+        run: |
+          echo "Dependency audit failed (pnpm_audit=${{ steps.pnpm_audit.outcome }}, pip_audit=${{ steps.pip_audit.outcome }})."
+          exit 1
