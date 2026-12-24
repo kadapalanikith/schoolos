@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "@schoolos/config": "workspace:*",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "typescript": "~6.0.3"
   }
 }
