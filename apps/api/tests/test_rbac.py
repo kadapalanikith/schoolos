@@ -39,6 +39,15 @@ PUBLIC_ROUTES = {
     ("POST", "/api/v1/auth/password/forgot"),
     ("GET", "/api/v1/dev/outbox/sms"),
     ("GET", "/api/v1/dev/outbox/email"),
+    ("GET", "/api/v1/dev/outbox/whatsapp"),
+    ("GET", "/api/v1/dev/payments/{ref}"),
+    ("POST", "/api/v1/dev/payments/{ref}"),
+    # Providers have no session; each address checks a signature or shared secret itself.
+    ("POST", "/api/v1/webhooks/payments/{school_id}/{account_id}"),
+    ("POST", "/api/v1/webhooks/messaging/msg91"),
+    ("GET", "/api/v1/webhooks/messaging/whatsapp"),
+    ("POST", "/api/v1/webhooks/messaging/whatsapp"),
+    ("POST", "/api/v1/webhooks/messaging/ses"),
 }
 
 

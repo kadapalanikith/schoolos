@@ -255,11 +255,11 @@ try {
   await teacher.goto(`${WEB}/app/exams`);
   await teacher.getByText("Unit test 1").first().waitFor();
   await student.goto(`${WEB}/app/notices`);
-  await student.getByRole("link", { name: /^Notices, \d+ unread$/ }).waitFor();
+  await student.getByRole("link", { name: /^Notifications, \d+ unread$/ }).waitFor();
   await student.getByText("New", { exact: true }).first().waitFor();
   await shot(student, "m3-05-notices");
   await button(student, "Mark all as read").click();
-  await student.getByRole("link", { name: "Notices", exact: true }).first().waitFor();
+  await student.getByRole("link", { name: "Notifications", exact: true }).first().waitFor();
   pass();
 
   // ── Marks ──────────────────────────────────────────────────────────────────

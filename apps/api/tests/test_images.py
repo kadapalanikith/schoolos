@@ -99,3 +99,30 @@ def test_webp_flags_and_size_are_rewritten() -> None:
 def test_malformed_images_are_rejected_not_stored(data: bytes, kind: str) -> None:
     with pytest.raises(ImageMetadataError):
         strip_metadata(data, kind)
+
+
+@pytest.mark.parametrize(
+    "tiff_bytes",
+    [
+        b"II*\x00\x08\x00\x00\x00\x00\x00",  # Little-endian TIFF header
+        b"MM\x00*\x00\x00\x00\x08\x00\x00",  # Big-endian TIFF header
+    ],
+)
+def test_tiff_uploads_are_rejected_before_pillow(tiff_bytes: bytes) -> None:
+    """CVE-2026-137940 mitigation check: TIFF inputs are rejected by magic-byte sniffing and
+    never accepted as photos or communication/academic attachments."""
+    import base64
+
+    from app.core.errors import AppError
+    from app.services.files import check_upload
+
+    with pytest.raises(ImageMetadataError):
+        strip_metadata(tiff_bytes, "image/tiff")
+    with pytest.raises(AppError) as exc:
+        check_upload(
+            "scan.tiff",
+            base64.b64encode(tiff_bytes).decode(),
+            max_bytes=5_000_000,
+            allowed=["pdf", "image", "document", "text"],
+        )
+    assert exc.value.code == "file_type_not_allowed"

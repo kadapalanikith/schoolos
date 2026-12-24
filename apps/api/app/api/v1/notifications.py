@@ -20,7 +20,7 @@ from app.schemas.academics import (
     NotificationList,
     NotificationOut,
 )
-from app.services import academics, ops
+from app.services import academics, ops, reminders
 from app.services.audit import record_tenant
 
 router = APIRouter(tags=["notifications and agenda"])
@@ -30,6 +30,7 @@ router = APIRouter(tags=["notifications and agenda"])
 async def my_notifications(
     unread_only: bool = False,
     limit: int = Query(30, ge=1, le=100),
+    before: datetime | None = None,
     principal: Principal = Depends(require()),
 ) -> NotificationList:
     async with tenant(principal) as db:
@@ -44,6 +45,8 @@ async def my_notifications(
         stmt = select(Notification).where(mine)
         if unread_only:
             stmt = stmt.where(Notification.read_at.is_(None))
+        if before:  # older ones, page by page
+            stmt = stmt.where(Notification.created_at < before)
         rows = await db.execute(
             stmt.order_by(Notification.created_at.desc(), Notification.id).limit(limit)
         )
@@ -76,7 +79,7 @@ async def _mark_read(principal: Principal, notice_id: uuid.UUID | None) -> Notif
                 raise NotFoundError("That notice doesn't exist.")
             stmt = stmt.where(Notification.id == notice_id)
         await db.execute(stmt.values(read_at=datetime.now(UTC)))
-    return await my_notifications(unread_only=False, limit=30, principal=principal)
+    return await my_notifications(unread_only=False, limit=30, before=None, principal=principal)
 
 
 @router.post("/me/notifications/read-all", response_model=NotificationList)
@@ -245,6 +248,7 @@ async def jobs_health(
             waiting=waiting,
             scheduled=counts.get("queued", 0),
             failed=counts.get("failed", 0),
+            worker_seen_at=await reminders.worker_seen_at(),
             overdue_minutes=int((now - oldest).total_seconds() // 60) if oldest else 0,
             problems=[job_out(j) for j in problems.scalars()],
         )

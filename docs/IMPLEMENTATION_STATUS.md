@@ -1,11 +1,33 @@
 # Implementation Status
 
-**Phase:** P0, P1 (PR #1), M2 (PR #2) and the production-readiness audit (PR #3, `4db8369`) are merged to `main`. **M3, the academic experience, is complete on its branch and not merged** ([report](./PHASE_M3_COMPLETION_REPORT.md)). M4 not started.
-**Branch:** `feat/m3-academic-experience` · **Verdict:** not safe for real student data yet ([readiness report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9, [M3 security review](./academics/M3_SECURITY_REVIEW.md) §3) · **Migration head:** `0006`
+**Phase:** P0, P1 (PR #1), M2 (PR #2), the production-readiness audit (PR #3, `4db8369`), and M3 (PR #7, `5fd9a02`) are merged to `main`. **M4, Finance & Communication OS, is complete on `feat/m4-finance-communications` and not merged** ([report](./PHASE_M4_COMPLETION_REPORT.md)).
+**Branch:** `feat/m4-finance-communications` · **Verdict:** not safe for real student or financial data yet ([readiness report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9, [M4 security review](./finance/M4_SECURITY_REVIEW.md)) · **Migration head:** `0007`
 
-Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Implemented, verification partial (e.g. built/typechecked, not run on a device) · 🧪 Mocked · ❔ Unverified · ⏭ Deferred (not built in M2, with reason) · ⛔ Blocked / external dependency
+Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Implemented, verification partial (e.g. built/typechecked, not run on a device) · 🧪 Mocked · ❔ Unverified · ⏭ Deferred (not built in this phase, with reason) · ⛔ Blocked / external dependency
 
-## M3 deliverables
+## M4 deliverables
+
+| Item | Status | Evidence |
+|---|---|---|
+| Finance settings (currency, prefixes, fiscal year, tax label, payment methods, dual approval) | ✅ | `test_m4_billing.py`; E2E step 2 |
+| Fee heads, versioned fee plans, installments, late-fee rules, admin-only activation | ✅ | `test_m4_billing.py`; E2E step 3 |
+| Student/bulk fee assignments & concession approval workflow (reason, approver, audit) | ✅ | `test_m4_billing.py`; E2E steps 4–5 |
+| Single & bulk invoice generation, concurrency-safe numbering, idempotency, snapshots | ✅ | `test_m4_billing.py`; E2E steps 6–7 |
+| Append-only student ledger, derived balances, partial payments, allocations, cheques, credits, refunds | ✅ | `test_m4_ledger.py`; E2E steps 8–13 |
+| Payment gateway abstraction + Built-in Simulator (hosted checkout, signed HMAC webhook, replay protection, reconciliation, refund) | ✅ | `test_m4_gateway.py`; E2E steps 2, 8–11 |
+| Razorpay Payment Links adapter (`SCHOOLOS_PAYMENTS_LIVE_ENABLED=false` gate) | 🧪 | `test_m4_gateway.py` (mocked HTTP transport; **not exercised against live/sandbox Razorpay**) |
+| Reproducible PDF invoices, receipts, ledgers, annual statements, refund receipts & formula-safe CSV reports | ✅ | `test_m4_ledger.py`, `test_m4_isolation.py`; E2E step 14 |
+| Daily close reconciliation & financial dashboards from real transaction data | ✅ | `test_m4_ledger.py`; E2E step 14 |
+| Announcements (targeting, scheduling, immutability, attachments, acknowledgements, audit) | ✅ | `test_m4_communication.py`; E2E steps 15–17 |
+| Controlled parent–school conversations (teacher-section boundary, admin oversight, no child–adult DMs) | ✅ | `test_m4_communication.py`; E2E step 18 |
+| In-app notification center, contact preferences & WhatsApp opt-in consent | ✅ | `test_m4_communication.py`; E2E steps 19–21 |
+| Scheduled reminder rules, idempotent outbox worker, retries, failure visibility & manual retry | ✅ | `test_m4_communication.py`; E2E steps 19–20 |
+| Outbound SMS (MSG91), WhatsApp (Meta Cloud API), Email (Amazon SES v2 + SNS) adapters | 🧪 | `test_m4_providers.py`, `test_sms_provider.py` (dev outbox + mocked HTTP transports; **not verified against live vendor accounts**) |
+| Forced RLS, composite FKs, `accountant` MFA role & tenant isolation on all 32 tables | ✅ | `test_m4_isolation.py`, `test_rbac.py`; E2E steps 21–22 |
+| Web: admin, accountant, teacher, student & parent finance + communication workflows (light/dark, WCAG AA, 360 px) | ✅ | `tests/e2e/m4-flow.mjs` (25/25 steps, 0 serious axe violations, 0 sideways scroll) |
+| Mobile: parent fees/checkout/receipts, announcements, messages, notices, preferences | 🟡 ❔ | Typecheck + Android & iOS Hermes bundles built; **never run on a device or emulator** |
+
+## M3 deliverables (merged in PR #7, `5fd9a02`)
 
 | Item | Status | Evidence |
 |---|---|---|

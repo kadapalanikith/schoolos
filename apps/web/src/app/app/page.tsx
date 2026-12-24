@@ -4,6 +4,7 @@ import { workspaceNavigation } from "@schoolos/types";
 import { Callout, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@schoolos/ui";
 import Link from "next/link";
 import { AdminHome, ParentHome, StudentHome, TeacherHome } from "@/components/ops/dashboards";
+import { OfficeOverview } from "@/components/fees/overview";
 import { PageHeader } from "@/components/workspace/page-header";
 import { NavIcon } from "@/lib/icons";
 import { useSession } from "@/lib/session";
@@ -39,6 +40,8 @@ export default function WorkspaceHome() {
         <PlatformLinks permissions={session.permissions} />
       ) : setupPending ? null : ctx?.role === "school_admin" ? (
         <AdminHome />
+      ) : ctx?.role === "accountant" ? (
+        <OfficeOverview />
       ) : ctx?.role === "teacher" ? (
         <TeacherHome />
       ) : ctx?.role === "student" ? (

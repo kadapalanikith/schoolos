@@ -4,16 +4,24 @@ from app.api.v1 import (
     academic_settings,
     academics,
     analytics,
+    announcements,
     assignments,
     attendance,
     auth,
+    communication,
     config,
+    conversations,
     dashboard,
     exams,
+    fees_billing,
+    fees_family,
+    fees_reports,
+    fees_setup,
     health,
     leave,
     marks,
     notifications,
+    payment_webhooks,
     people,
     platform,
     public,
@@ -49,10 +57,19 @@ for module in (
     dashboard,
     report_cards,
     reports,
+    fees_setup,
+    fees_billing,
+    fees_reports,
+    fees_family,
+    payment_webhooks,
+    announcements,
+    conversations,
+    communication,
 ):
     api_router.include_router(module.router)
     if hasattr(module, "me_router"):
         api_router.include_router(module.me_router)
+api_router.include_router(communication.webhooks)
 
 if get_settings().dev_tools_enabled:
     from app.api.v1 import dev

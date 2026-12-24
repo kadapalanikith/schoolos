@@ -1,7 +1,8 @@
-"""Generate packages/types/src/operations.ts and academics.ts from the Pydantic schemas.
+"""Generate operations.ts, academics.ts, finance.ts and communication.ts
+in packages/types/src from the Pydantic schemas.
 
 The API's models are the single source of truth: run this after changing
-app/schemas/ops.py or academics.py. tests/test_m2_types_sync.py fails if a checked-in file is
+one of these modules in app/schemas. tests/test_m2_types_sync.py fails if a checked-in file is
 stale.
 
     uv run --no-sync python scripts/gen_ops_types.py [--check]
@@ -24,7 +25,12 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 SRC = ROOT / "packages" / "types" / "src"
 OUT = SRC / "operations.ts"
-OUTPUTS = {"ops": OUT, "academics": SRC / "academics.ts"}
+OUTPUTS = {
+    "ops": OUT,
+    "academics": SRC / "academics.ts",
+    "finance": SRC / "finance.ts",
+    "communication": SRC / "communication.ts",
+}
 
 HEADER = """// GENERATED from apps/api/app/schemas/{module}.py by apps/api/scripts/gen_ops_types.py.
 // Do not edit by hand: change the Pydantic schema and regenerate.

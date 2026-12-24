@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { AsyncView } from "@/components/async-view";
 import { Button } from "@/components/button";
+import { OfficeSummary } from "@/components/fees";
 import { Notice } from "@/components/notice";
 import { Card, StatusPill, Stat, formatDay, hhmm, percentText } from "@/components/ops";
 import { Screen } from "@/components/screen";
@@ -49,6 +50,8 @@ export default function WorkspaceHome() {
         <StudentHome go={(h) => router.push(h)} />
       ) : ctx.role === "parent" ? (
         <ParentHome go={(h) => router.push(h)} />
+      ) : ctx.role === "accountant" ? (
+        <OfficeSummary />
       ) : ctx.role === "school_admin" ? (
         <AdminHome go={(h) => router.push(h)} />
       ) : null}
@@ -61,7 +64,7 @@ export default function WorkspaceHome() {
 type Go = { go: (href: Href) => void };
 
 /** Pages of the app that have no tab of their own for this person. */
-const MORE = ["notices", "exams", "marks", "results", "timetable", "leave"];
+const MORE = ["notices", "announcements", "messages", "fees", "exams", "marks", "results", "timetable", "leave"];
 
 function More({ go }: Go) {
   const { permissions } = useSession();
@@ -250,6 +253,7 @@ function ParentHome({ go }: Go) {
                   <Button label="Attendance" variant="secondary" onPress={() => go(`/app/attendance?student=${c.student_id}` as Href)} />
                   <Button label="Request leave" variant="secondary" onPress={() => go(`/app/leave?student=${c.student_id}` as Href)} />
                   <Button label="Assignments" variant="secondary" onPress={() => go(`/app/assignments?student=${c.student_id}` as Href)} />
+                  <Button label="Fees" variant="secondary" onPress={() => go(`/app/fees?student=${c.student_id}` as Href)} />
                   <Button label="Results" variant="secondary" onPress={() => go(`/app/results?student=${c.student_id}` as Href)} />
                 </View>
                 <ComingUp studentId={c.student_id} title={`Coming up for ${c.full_name}`} />

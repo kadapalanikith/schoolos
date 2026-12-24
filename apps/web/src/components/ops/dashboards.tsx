@@ -450,6 +450,9 @@ export function ParentHome() {
                     <Link href={`/app/assignments?student=${c.student_id}`}>Assignments</Link>
                   </Button>
                   <Button asChild size="sm" variant="secondary">
+                    <Link href={`/app/fees?student=${c.student_id}`}>Fees</Link>
+                  </Button>
+                  <Button asChild size="sm" variant="secondary">
                     <Link href={`/app/results?student=${c.student_id}`}>Results</Link>
                   </Button>
                 </div>

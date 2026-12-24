@@ -7,7 +7,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator, model_validato
 from app.core.security import InvalidPhoneError, normalize_phone
 from app.schemas.common import Strict
 
-SchoolRole = Literal["school_admin", "teacher", "student", "parent"]
+SchoolRole = Literal["school_admin", "accountant", "teacher", "student", "parent"]
 Relationship = Literal["mother", "father", "guardian", "grandparent", "other"]
 
 
@@ -15,7 +15,7 @@ class MemberInvite(Strict):
     """Invite staff by email, or add a parent by phone. Students are invited from their
     student record (they receive a school-issued login ID)."""
 
-    role: Literal["school_admin", "teacher", "parent"]
+    role: Literal["school_admin", "accountant", "teacher", "parent"]
     full_name: str = Field(min_length=2, max_length=120)
     email: EmailStr | None = None
     phone: str | None = Field(None, min_length=8, max_length=20)
@@ -34,7 +34,7 @@ class MemberInvite(Strict):
     def _channel(self) -> "MemberInvite":
         if self.role == "parent" and not self.phone:
             raise ValueError("A parent needs a mobile number (they sign in with a one-time code).")
-        if self.role in ("school_admin", "teacher") and not self.email:
+        if self.role in ("school_admin", "accountant", "teacher") and not self.email:
             raise ValueError("Staff need an email address to receive their invitation.")
         return self
 

@@ -191,6 +191,31 @@ export const NAVIGATION: Record<Role, NavGroup[]> = {
       ],
     },
   ],
+  accountant: [
+    {
+      label: null,
+      items: [
+        {
+          id: "fees",
+          label: "Fees",
+          path: "",
+          icon: "wallet",
+          description: "Collections, dues and what needs attention.",
+          availableIn: "P3",
+          mobileTab: true,
+        },
+        {
+          id: "notices",
+          label: "Notices",
+          path: "notices",
+          icon: "megaphone",
+          description: "Messages from your school.",
+          availableIn: "P3",
+          mobileTab: true,
+        },
+      ],
+    },
+  ],
   teacher: [
     {
       label: null,
@@ -468,6 +493,27 @@ export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
     ],
   },
   {
+    label: "Fees & communication",
+    items: [
+      {
+        id: "fees",
+        label: "Fees",
+        href: "fees",
+        icon: "wallet",
+        permission: ["fees.manage", "fees.read.linked_children", "fees.read.self"],
+        mobileTab: ["fees.manage"],
+      },
+      { id: "announcements", label: "Announcements", href: "announcements", icon: "megaphone", permission: "notices.read" },
+      {
+        id: "messages",
+        label: "Messages",
+        href: "messages",
+        icon: "message-square",
+        permission: ["messages.oversee", "messages.assigned_classes", "messages.linked_children"],
+      },
+    ],
+  },
+  {
     label: "School",
     items: [
       { id: "students", label: "Students", href: "school/students", icon: "id-card", permission: "school.students.manage" },
@@ -502,6 +548,13 @@ export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
         icon: "ruler",
         permission: "exams.manage",
       },
+      {
+        id: "communication",
+        label: "Channels & reminders",
+        href: "school/communication",
+        icon: "send",
+        permission: "communication.manage",
+      },
       { id: "setup", label: "School profile", href: "school/setup", icon: "settings", permission: "school.settings.manage" },
       { id: "school-audit", label: "Audit log", href: "school/audit", icon: "scroll-text", permission: "school.audit.read" },
     ],
@@ -522,7 +575,7 @@ export const WORKSPACE_NAVIGATION: WorkspaceNavGroup[] = [
   {
     label: null,
     items: [
-      { id: "notices", label: "Notices", href: "notices", icon: "bell", permission: "notices.read" },
+      { id: "notices", label: "Notifications", href: "notices", icon: "bell", permission: "notices.read" },
       { id: "account", label: "Account & security", href: "account", icon: "user-cog", permission: null, mobileTab: true },
     ],
   },

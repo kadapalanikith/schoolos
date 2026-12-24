@@ -11,14 +11,14 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { useAsync } from "@/lib/use-async";
 
 /** The pages a notice can lead to that exist in the app. */
-const IN_APP = /^\/app\/(assignments|exams|results)(\/[0-9a-f-]+)?$/;
+const IN_APP = /^\/app\/(assignments|exams|results|fees|announcements|messages|leave)(\/[0-9a-f-]+)?(\?(student|id)=[0-9a-f-]+)?$/;
 
 export default function Notices() {
   const { can } = useAuth();
   return (
     <Screen>
       <Text variant="title" accessibilityRole="header">
-        Notices
+        Notifications
       </Text>
       {can("notices.read") ? <List /> : <Notice tone="danger">You don&apos;t have access to this page.</Notice>}
     </Screen>

@@ -328,3 +328,27 @@ This partly closes the P1 gap "OpenAPI → generated TS client" for M2's surface
 ## TD-055: PDFs are drawn on request from the stored card
 **Status:** Accepted (M3)
 **Decision:** fpdf2 with bundled Noto fonts and HarfBuzz shaping. Output is repeatable byte for byte, so files aren't stored. Opened documents are cleared from the phone on sign-out.
+
+## TD-056: All money is integer minor units; no floating-point arithmetic
+**Status:** Accepted (M4)
+**Decision:** Every monetary column in PostgreSQL is `bigint` (minor units, e.g., paise), bounded at `100_000_000_000` (₹100 crore, well within JS `Number.MAX_SAFE_INTEGER`). Percentages are stored in basis points (`1% = 100 bp`). Only `share(amount, bp) = (amount * bp + 5000) // 10000` rounds (half up, once per line). Currency is per school (ISO 4217, default `INR`).
+
+## TD-057: Ledger-first accounting with per-student row locking
+**Status:** Accepted (M4)
+**Decision:** Every student has a single `fee_accounts(school_id, student_id)` row locked with `SELECT ... FOR UPDATE` before any invoice, payment, allocation, credit, or refund write. Balances are derived from append-only `fee_ledger_entries` and `fee_allocations`; mutable balance columns are never trusted as truth. Database triggers prevent editing issued invoices, confirmed payments, approved credits, or processed refunds.
+
+## TD-058: Accountant role separates preparation from approval
+**Status:** Accepted (M4)
+**Decision:** Added `accountant` to `memberships.role` with TOTP MFA required (`MFA_REQUIRED_ROLES`). Accountants draft plans, issue invoices, request concessions/credits/refunds, record offline payments, and run reports (`fees.manage`, `fees.record_payments`, `fees.reports.read`). Only `school_admin` (`fees.approve`, `fees.gateway.manage`) activates plans, approves concessions/credits/refunds, and configures payment gateways. Optional `finance_settings.second_approver` enforces four-eyes approval even between admins.
+
+## TD-059: Hosted payment links only; never trust browser redirects
+**Status:** Accepted (M4)
+**Decision:** Online payments use a provider-neutral `PaymentProvider` abstraction (`simulator` built in; `razorpay` Payment Links adapter contract-tested). Payers complete checkout on the provider's hosted page so card numbers, CVVs, and UPI PINs never touch SchoolOS. Browser/app return URLs never mark an order paid; confirmation occurs strictly via raw-body HMAC-SHA256 verified webhooks (deduplicated in `payment_events`) or authenticated server-side provider polling. Live payments default to disabled (`SCHOOLOS_PAYMENTS_LIVE_ENABLED=false`) and are refused outside `production`.
+
+## TD-060: External notifications carry school name only; domain events never depend on delivery
+**Status:** Accepted (M4)
+**Decision:** External SMS, WhatsApp, and email templates (`outbound.TEMPLATES`) permit only `{school}` — never student names, amounts, marks, or phone numbers. Outbound rows are marked `sending` and committed before calling a provider so crashes become `unknown` rather than duplicate sends. Delivery failures never roll back or alter financial transactions. WhatsApp uses Meta's official Cloud API with approved templates and explicit parent opt-in only.
+
+## TD-061: Controlled parent–school conversations; no child–adult direct messaging
+**Status:** Accepted (M4)
+**Decision:** Conversations are bound to a verified guardian–student relationship. Teachers can message only verified guardians of students in their actively assigned sections; administrators can oversee, escalate, and close threads; students have no direct-messaging access (`403`).

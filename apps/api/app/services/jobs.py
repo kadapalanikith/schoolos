@@ -11,7 +11,6 @@
 Run `python -m app.cli run-worker` next to the API.
 """
 
-import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
@@ -160,13 +159,3 @@ async def run_due_jobs(school_id: uuid.UUID | None = None) -> int:
             for job_id in ids:
                 done += await _run(school, job_id)
     return done
-
-
-async def run_worker(poll_seconds: float = 5.0) -> None:
-    log.info("worker_started")
-    while True:
-        try:
-            await run_due_jobs()
-        except Exception as exc:  # the database was away: keep trying, say so
-            log.error("worker_poll_failed", extra={"ctx": {"error": type(exc).__name__}})
-        await asyncio.sleep(poll_seconds)

@@ -138,7 +138,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           <div className="flex min-w-0 items-center gap-3">
             {notices ? (
               <Button asChild variant="ghost" size="icon" className="relative">
-                <Link href={`${ROOT}/notices`} aria-label={unread ? `Notices, ${unread} unread` : "Notices"}>
+                <Link href={`${ROOT}/notices`} aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}>
                   <Bell aria-hidden />
                   {unread ? (
                     <span

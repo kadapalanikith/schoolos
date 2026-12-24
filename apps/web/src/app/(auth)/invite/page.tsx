@@ -42,7 +42,7 @@ export default function InvitePage() {
       <AuthLayout title="You're all set" description="Your account is active.">
         <Callout tone="success" title="Invitation accepted">
           Sign in with your email and password.
-          {preview?.role === "school_admin" ? " As an administrator you'll set up two-step verification next." : null}
+          {preview?.role === "school_admin" || preview?.role === "accountant" ? " You'll set up two-step verification next." : null}
         </Callout>
         <Button asChild size="lg" className="mt-6 w-full">
           <Link href="/login">Continue to sign in</Link>

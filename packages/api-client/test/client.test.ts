@@ -111,3 +111,29 @@ test("every form of base URL gives the same request address", async () => {
   }
   assert.deepEqual(seen, ["/x", "/x", "http://api.test/x", "http://api.test/x"]);
 });
+
+test("M4 routes: ids are escaped, reasons and report filters are sent", async () => {
+  const seen: { url: string; method?: string; body: unknown }[] = [];
+  const client = createApiClient({
+    baseUrl: "https://x",
+    fetch: async (url, init) => {
+      seen.push({ url: String(url), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return json(200, {});
+    },
+  });
+  await client.fees.cancelInvoice("a/b", "Wrong class");
+  await client.family.order("o1");
+  await client.conversations.end("c1", "close", "Solved");
+  await client.announcements.publish("n1");
+  assert.deepEqual(seen, [
+    { url: "https://x/api/v1/fees/invoices/a%2Fb/cancel", method: "POST", body: { reason: "Wrong class" } },
+    { url: "https://x/api/v1/me/fees/orders/o1", method: "GET", body: undefined },
+    { url: "https://x/api/v1/conversations/c1/close", method: "POST", body: { reason: "Solved" } },
+    { url: "https://x/api/v1/announcements/n1/publish", method: "POST", body: { at: null } },
+  ]);
+  assert.equal(
+    client.fees.reportUrl("daily", "csv", { from: "2026-04-01" }),
+    "https://x/api/v1/fees/reports/daily?from=2026-04-01&format=csv",
+  );
+  assert.equal(client.fees.documentUrl("receipts", "r1"), "https://x/api/v1/fee-documents/receipts/r1/pdf");
+});

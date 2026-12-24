@@ -38,8 +38,11 @@ PRODUCTION = {
     "SCHOOLOS_SECRET_KEY": "k" * 64,
     "SCHOOLOS_WEB_APP_URL": "https://app.example.com",
     "SCHOOLOS_EMAIL_PROVIDER": "disabled",
+    "SCHOOLOS_WHATSAPP_PROVIDER": "disabled",
+    "SCHOOLOS_PUBLIC_API_URL": "https://api.example.com",
     "SCHOOLOS_SMS_PROVIDER": "msg91",
     "SCHOOLOS_MSG91_AUTH_KEY": "synthetic",
+    "SCHOOLOS_MSG91_SENDER_ID": "SCHLOS",
     "SCHOOLOS_MSG91_TEMPLATES": '{"parent_login_otp": "t"}',
 }
 
@@ -129,7 +132,7 @@ def test_remote_redis_real_sms_and_implicit_environment_are_refused(  # type: ig
         check_target(Settings(_env_file=None, database_url=LOCAL_DB))  # type: ignore[arg-type,call-arg]
 
 
-@pytest.mark.parametrize("script", ["m2_seed.py", "m3_seed.py"])
+@pytest.mark.parametrize("script", ["m2_seed.py", "m3_seed.py", "m4_seed.py"])
 @pytest.mark.parametrize(
     ("env", "reason"),
     [

@@ -53,12 +53,14 @@ me_router = APIRouter(prefix="/me", tags=["me"])
 
 ROLE_LABELS = {
     "school_admin": "school administrator",
+    "accountant": "accountant",
     "teacher": "teacher",
     "student": "student",
     "parent": "parent",
 }
 MANAGE_PERMISSION_FOR_ROLE = {
     "school_admin": "school.staff.manage",
+    "accountant": "school.staff.manage",
     "teacher": "school.staff.manage",
     "student": "school.students.manage",
     "parent": "school.guardians.manage",
@@ -185,7 +187,7 @@ async def member_manager(principal: Principal = Depends(require())) -> Principal
 
 @router.get("/members", response_model=Page[MemberOut])
 async def list_members(
-    role: Literal["school_admin", "teacher", "student", "parent"] | None = None,
+    role: Literal["school_admin", "accountant", "teacher", "student", "parent"] | None = None,
     status: Literal["invited", "active", "suspended", "revoked"] | None = None,
     q: str | None = Query(None, max_length=100),
     page: int = Query(1, ge=1, le=10_000),

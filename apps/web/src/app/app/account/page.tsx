@@ -5,6 +5,7 @@ import { Badge, Button, Callout, Card, CardContent, CardHeader, CardTitle } from
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PASSWORD_HINT, PasswordField } from "@/components/auth/fields";
+import { ContactPreferences } from "@/components/communication/preferences";
 import { PageHeader } from "@/components/workspace/page-header";
 import { LoadError, LoadingRows } from "@/components/workspace/states";
 import { api } from "@/lib/api";
@@ -83,6 +84,7 @@ export default function AccountPage() {
         description={`${session.user.full_name} · ${session.user.email_masked ?? session.user.phone_masked ?? ""}`}
       />
       <div className="grid gap-6 lg:grid-cols-2">
+        {session.permissions.includes("notices.read") ? <ContactPreferences /> : null}
         <Card>
           <CardHeader>
             <CardTitle>Signed-in devices</CardTitle>

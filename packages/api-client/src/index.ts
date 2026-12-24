@@ -566,15 +566,243 @@ export function createApiClient(options: ClientOptions) {
 
     /** M3: in-app notices, the personal agenda and the background worker's health. */
     notices: {
-      list: (q: { unread_only?: boolean; limit?: number } = {}) => get<Ops.NotificationList>("/api/v1/me/notifications", q),
+      list: (q: { unread_only?: boolean; limit?: number; before?: string } = {}) =>
+        get<Ops.NotificationList>("/api/v1/me/notifications", q),
       read: (noticeId: string) => post<Ops.NotificationList>(`/api/v1/me/notifications/${id(noticeId)}/read`),
       readAll: () => post<Ops.NotificationList>("/api/v1/me/notifications/read-all"),
       agenda: (q: { from?: string; to?: string; student_id?: string } = {}) => get<Ops.AgendaItem[]>("/api/v1/me/agenda", q),
       jobs: () => get<Ops.JobsHealth>("/api/v1/school/jobs"),
       retryJob: (jobId: string) => post<Ops.JobsHealth>(`/api/v1/school/jobs/${id(jobId)}/retry`),
     },
+
+    /** M4: fee configuration, invoices, payments and reports for the school office. */
+    fees: {
+      settings: () => get<Ops.FinanceSettingsOut>("/api/v1/fees/settings"),
+      saveSettings: (body: Ops.FinanceSettingsInput) => put<Ops.FinanceSettingsOut>("/api/v1/fees/settings", body),
+      classes: () => get<Ops.FeeClass[]>("/api/v1/fees/classes"),
+      heads: () => get<Ops.FeeHeadOut[]>("/api/v1/fees/heads"),
+      createHead: (body: Ops.FeeHeadInput) => post<Ops.FeeHeadOut>("/api/v1/fees/heads", body),
+      updateHead: (headId: string, body: Ops.FeeHeadInput) => put<Ops.FeeHeadOut>(`/api/v1/fees/heads/${id(headId)}`, body),
+      headStatus: (headId: string, status: "active" | "archived") =>
+        post<Ops.FeeHeadOut>(`/api/v1/fees/heads/${id(headId)}/status`, { status }),
+      plans: (q: { academic_year_id?: string; status?: Ops.PlanStatus } = {}) => get<Ops.FeePlanOut[]>("/api/v1/fees/plans", q),
+      plan: (planId: string) => get<Ops.FeePlanOut>(`/api/v1/fees/plans/${id(planId)}`),
+      createPlan: (body: Ops.FeePlanInput) => post<Ops.FeePlanOut>("/api/v1/fees/plans", body),
+      updatePlan: (planId: string, body: Ops.FeePlanInput) => put<Ops.FeePlanOut>(`/api/v1/fees/plans/${id(planId)}`, body),
+      planStep: (planId: string, action: "version" | "activate" | "archive") =>
+        post<Ops.FeePlanOut>(`/api/v1/fees/plans/${id(planId)}/${action}`),
+      assignPlan: (planId: string, body: Ops.AssignPlanInput) =>
+        request<Ops.AssignResult>(`/api/v1/fees/plans/${id(planId)}/assign`, { method: "POST", body, timeoutMs: 60_000 }),
+      changePlan: (studentId: string, body: Ops.ChangePlanInput) =>
+        post<Ops.FeeAssignmentOut[]>(`/api/v1/fees/students/${id(studentId)}/plan`, body),
+      setCategories: (studentId: string, body: Ops.AccountCategories) =>
+        put<Ops.AccountCategories>(`/api/v1/fees/students/${id(studentId)}/categories`, body),
+
+      concessions: (q: { status?: Ops.ConcessionStatus; student_id?: string } = {}) =>
+        get<Ops.ConcessionOut[]>("/api/v1/fees/concessions", q),
+      requestConcession: (body: Ops.ConcessionInput) => post<Ops.ConcessionOut>("/api/v1/fees/concessions", body),
+      decideConcession: (concessionId: string, body: Ops.Decision) =>
+        post<Ops.ConcessionOut>(`/api/v1/fees/concessions/${id(concessionId)}/decide`, body),
+      revokeConcession: (concessionId: string, reason: string) =>
+        post<Ops.ConcessionOut>(`/api/v1/fees/concessions/${id(concessionId)}/revoke`, { reason }),
+
+      accounts: (
+        q: {
+          q?: string;
+          class_id?: string;
+          section_id?: string;
+          show?: "all" | "due" | "overdue" | "credit" | "no_plan";
+          page?: number;
+          page_size?: number;
+        } = {},
+      ) => get<Page<Ops.AccountRow>>("/api/v1/fees/accounts", q),
+      account: (studentId: string) => get<Ops.StudentAccount>(`/api/v1/fees/accounts/${id(studentId)}`),
+      openingBalance: (body: Ops.OpeningBalanceInput) => post<Ops.InvoiceDetail>("/api/v1/fees/opening-balances", body),
+
+      invoices: (
+        q: {
+          q?: string;
+          status?: Ops.InvoiceStatus | "unpaid";
+          class_id?: string;
+          section_id?: string;
+          plan_id?: string;
+          due_from?: string;
+          due_to?: string;
+          page?: number;
+          page_size?: number;
+        } = {},
+      ) => get<Ops.InvoiceList>("/api/v1/fees/invoices", q),
+      invoice: (invoiceId: string) => get<Ops.InvoiceDetail>(`/api/v1/fees/invoices/${id(invoiceId)}`),
+      createInvoice: (body: Ops.InvoiceInput) => post<Ops.InvoiceDetail>("/api/v1/fees/invoices", body),
+      generate: (body: Ops.GenerateInput) =>
+        request<Ops.GenerateResult>("/api/v1/fees/invoices/generate", { method: "POST", body, timeoutMs: 60_000 }),
+      issue: (invoice_ids: string[]) =>
+        request<Ops.BulkResult>("/api/v1/fees/invoices/issue", { method: "POST", body: { invoice_ids }, timeoutMs: 60_000 }),
+      cancelInvoice: (invoiceId: string, reason: string) =>
+        post<Ops.InvoiceDetail>(`/api/v1/fees/invoices/${id(invoiceId)}/cancel`, { reason }),
+      pauseReminders: (invoiceId: string, paused: boolean) =>
+        post<Ops.InvoiceOut>(`/api/v1/fees/invoices/${id(invoiceId)}/reminders`, { paused }),
+      remind: (invoice_ids?: string[]) => post<Ops.RemindResult>("/api/v1/fees/reminders", { invoice_ids: invoice_ids ?? null }),
+
+      adjustments: (q: { status?: Ops.AdjustmentStatus; student_id?: string } = {}) =>
+        get<Ops.AdjustmentOut[]>("/api/v1/fees/adjustments", q),
+      requestAdjustment: (body: Ops.AdjustmentInput) => post<Ops.AdjustmentOut>("/api/v1/fees/adjustments", body),
+      decideAdjustment: (adjustmentId: string, body: Ops.Decision) =>
+        post<Ops.AdjustmentOut>(`/api/v1/fees/adjustments/${id(adjustmentId)}/decide`, body),
+
+      payments: (
+        q: {
+          q?: string;
+          status?: Ops.PaymentStatus;
+          method?: Ops.PaymentMethod;
+          from?: string;
+          to?: string;
+          page?: number;
+          page_size?: number;
+        } = {},
+      ) => get<Page<Ops.PaymentOut>>("/api/v1/fees/payments", q),
+      payment: (paymentId: string) => get<Ops.PaymentDetail>(`/api/v1/fees/payments/${id(paymentId)}`),
+      recordPayment: (body: Ops.PaymentInput) => post<Ops.PaymentDetail>("/api/v1/fees/payments", body),
+      settlePayment: (paymentId: string, body: Ops.PaymentDecision) =>
+        post<Ops.PaymentDetail>(`/api/v1/fees/payments/${id(paymentId)}/outcome`, body),
+      refunds: (q: { status?: Ops.RefundStatus } = {}) => get<Ops.RefundOut[]>("/api/v1/fees/refunds", q),
+      requestRefund: (paymentId: string, body: Ops.RefundInput) =>
+        post<Ops.RefundOut>(`/api/v1/fees/payments/${id(paymentId)}/refunds`, body),
+      decideRefund: (refundId: string, body: Ops.RefundDecision) =>
+        request<Ops.RefundOut>(`/api/v1/fees/refunds/${id(refundId)}/decide`, { method: "POST", body, timeoutMs: 60_000 }),
+      resolveRefund: (refundId: string, body: Ops.RefundDecision) =>
+        post<Ops.RefundOut>(`/api/v1/fees/refunds/${id(refundId)}/resolve`, body),
+
+      gateways: () => get<Ops.GatewayList>("/api/v1/fees/gateway"),
+      addGateway: (body: Ops.GatewayInput) => post<Ops.GatewayList>("/api/v1/fees/gateway", body),
+      rotateGateway: (accountId: string, body: Ops.GatewayRotate) =>
+        post<Ops.GatewayList>(`/api/v1/fees/gateway/${id(accountId)}/secrets`, body),
+      gatewayStatus: (accountId: string, active: boolean) =>
+        post<Ops.GatewayList>(`/api/v1/fees/gateway/${id(accountId)}/status`, { active }),
+      orders: () => get<Ops.GatewayActivity>("/api/v1/fees/orders"),
+      compareOrders: () => request<Ops.GatewayCheck>("/api/v1/fees/orders/compare", { method: "POST", timeoutMs: 60_000 }),
+      acceptOrder: (orderId: string) => post<Ops.GatewayActivity>(`/api/v1/fees/orders/${id(orderId)}/accept`),
+
+      dashboard: () => get<Ops.FinanceDashboard>("/api/v1/fees/dashboard"),
+      dayClose: (day?: string) => get<Ops.DayClose>("/api/v1/fees/reconciliation", { day }),
+      count: (body: Ops.CountInput) => post<Ops.DayClose>("/api/v1/fees/reconciliation", body),
+      report: (kind: FeeReportKind, q: { from?: string; to?: string; section_id?: string } = {}) =>
+        get<Ops.Report>(`/api/v1/fees/reports/${kind}`, q),
+      reportUrl: (kind: FeeReportKind, format: "csv" | "pdf", q: { from?: string; to?: string; section_id?: string } = {}) =>
+        url(`/api/v1/fees/reports/${kind}`, { ...q, format }),
+      receiptsOfDayUrl: (day: string) => url("/api/v1/fee-documents/receipts/pdf", { day }),
+      documentUrl: (
+        kind: "invoices" | "receipts" | "statements" | "concessions",
+        documentId: string,
+        q: { from?: string; to?: string } = {},
+      ) => url(`/api/v1/fee-documents/${kind}/${id(documentId)}/pdf`, q),
+    },
+
+    /** M4: what a guardian sees and pays. `status: "paid"` is the provider's confirmation, nothing else is. */
+    family: {
+      children: () => get<Ops.ChildFees[]>("/api/v1/me/fees/children"),
+      account: (studentId: string) => get<Ops.FamilyAccount>(`/api/v1/me/fees/children/${id(studentId)}`),
+      invoice: (invoiceId: string) => get<Ops.InvoiceDetail>(`/api/v1/me/fees/invoices/${id(invoiceId)}`),
+      checkout: (body: Ops.CheckoutInput) =>
+        request<Ops.CheckoutOut>("/api/v1/me/fees/checkout", { method: "POST", body, timeoutMs: 45_000 }),
+      order: (orderId: string) => get<Ops.CheckoutOut>(`/api/v1/me/fees/orders/${id(orderId)}`),
+      own: () => get<Ops.StudentFees>("/api/v1/me/fees/own"),
+    },
+
+    /** M4: announcements, for their readers and their authors. */
+    announcements: {
+      mine: () => get<Ops.MyAnnouncement[]>("/api/v1/me/announcements", { limit: 100 }),
+      read: (announcementId: string) => post<null>(`/api/v1/me/announcements/${id(announcementId)}/read`),
+      acknowledge: (announcementId: string) => post<null>(`/api/v1/me/announcements/${id(announcementId)}/acknowledge`),
+      list: (q: { status?: Ops.AnnouncementStatus; q?: string; limit?: number; offset?: number } = {}) =>
+        get<Ops.AnnouncementRow[]>("/api/v1/announcements", q),
+      get: (announcementId: string) => get<Ops.AnnouncementDetail>(`/api/v1/announcements/${id(announcementId)}`),
+      preview: (body: Ops.Audience) => post<Ops.AudiencePreview>("/api/v1/announcements/audience", body),
+      create: (body: Ops.AnnouncementInput) => post<Ops.AnnouncementDetail>("/api/v1/announcements", body),
+      update: (announcementId: string, body: Ops.AnnouncementInput) =>
+        put<Ops.AnnouncementDetail>(`/api/v1/announcements/${id(announcementId)}`, body),
+      publish: (announcementId: string, at?: string | null) =>
+        post<Ops.AnnouncementDetail>(`/api/v1/announcements/${id(announcementId)}/publish`, { at: at ?? null }),
+      unschedule: (announcementId: string) => post<Ops.AnnouncementDetail>(`/api/v1/announcements/${id(announcementId)}/unschedule`),
+      end: (announcementId: string, action: "cancel" | "archive", reason: string) =>
+        post<Ops.AnnouncementDetail>(`/api/v1/announcements/${id(announcementId)}/${action}`, { reason }),
+      recipients: (announcementId: string) => get<Ops.RecipientRow[]>(`/api/v1/announcements/${id(announcementId)}/recipients`),
+      addFile: (announcementId: string, body: Ops.AttachmentInput) =>
+        request<Ops.AnnouncementDetail>(`/api/v1/announcements/${id(announcementId)}/files`, {
+          method: "POST",
+          body,
+          timeoutMs: UPLOAD_TIMEOUT,
+        }),
+      removeFile: (announcementId: string, fileId: string) =>
+        del<Ops.AnnouncementDetail>(`/api/v1/announcements/${id(announcementId)}/files/${id(fileId)}`),
+      fileUrl: (fileId: string) => url(`/api/v1/communication-files/${id(fileId)}`),
+    },
+
+    /** M4: conversations between guardians and the school. */
+    conversations: {
+      list: (q: { status?: Ops.ConversationStatus; escalated?: boolean; q?: string; limit?: number; offset?: number } = {}) =>
+        get<Ops.ConversationRow[]>("/api/v1/conversations", q),
+      contacts: (q?: string) => get<Ops.WritableStudent[]>("/api/v1/conversations/contacts", { q }),
+      get: (conversationId: string) => get<Ops.ConversationDetail>(`/api/v1/conversations/${id(conversationId)}`),
+      start: (body: Ops.ConversationInput) => post<Ops.ConversationDetail>("/api/v1/conversations", body),
+      send: (conversationId: string, body: Ops.MessageInput) =>
+        request<Ops.ConversationDetail>(`/api/v1/conversations/${id(conversationId)}/messages`, {
+          method: "POST",
+          body,
+          timeoutMs: UPLOAD_TIMEOUT,
+        }),
+      end: (conversationId: string, action: "escalate" | "close", reason: string) =>
+        post<Ops.ConversationDetail>(`/api/v1/conversations/${id(conversationId)}/${action}`, { reason }),
+    },
+
+    /** M4: channels, reminder rules, delivery history and personal preferences. */
+    communication: {
+      settings: () => get<Ops.CommunicationSettingsOut>("/api/v1/communication/settings"),
+      saveSettings: (body: Ops.CommunicationSettingsInput) => put<Ops.CommunicationSettingsOut>("/api/v1/communication/settings", body),
+      saveRule: (body: Ops.ReminderRuleInput) => put<Ops.CommunicationSettingsOut>("/api/v1/communication/rules", body),
+      templates: () => get<Ops.TemplateOut[]>("/api/v1/communication/templates"),
+      deliveries: (q: { channel?: Ops.Channel; status?: Ops.DeliveryStatus; page?: number; page_size?: number } = {}) =>
+        get<Ops.DeliveryPage>("/api/v1/communication/deliveries", q),
+      retry: (deliveryId: string) => post<null>(`/api/v1/communication/deliveries/${id(deliveryId)}/retry`),
+      preferences: () => get<Ops.ChannelPreference[]>("/api/v1/me/contact-preferences"),
+      savePreference: (body: Ops.PreferenceInput) => put<Ops.ChannelPreference[]>("/api/v1/me/contact-preferences", body),
+      sendEmailCode: () => post<null>("/api/v1/me/contact-preferences/email/code"),
+      confirmEmail: (code: string) => post<Ops.ChannelPreference[]>("/api/v1/me/contact-preferences/email/confirm", { code }),
+    },
+
+    /** Development only: the payment simulator's own page. These routes don't exist in production. */
+    simulator: {
+      order: (ref: string) => get<SimulatedOrder>(`/api/v1/dev/payments/${id(ref)}`),
+      choose: (ref: string, outcome: "paid" | "paid_late" | "failed" | "expired") =>
+        post<{ status: string; return_url: string; webhook: string | null }>(`/api/v1/dev/payments/${id(ref)}`, { outcome }),
+    },
   };
 }
+
+export interface SimulatedOrder {
+  id: string;
+  amount_minor: number;
+  currency: string;
+  description: string;
+  status: string;
+  return_url: string;
+}
+
+export const FEE_REPORTS = [
+  "outstanding",
+  "overdue",
+  "billed",
+  "collections",
+  "daily",
+  "monthly",
+  "classes",
+  "categories",
+  "methods",
+  "concessions",
+  "refunds",
+  "reconciliation",
+] as const;
+export type FeeReportKind = (typeof FEE_REPORTS)[number];
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 

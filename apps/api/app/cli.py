@@ -71,10 +71,13 @@ async def purge_expired() -> dict[str, int]:
 
 
 async def work(*, once: bool) -> str:
-    from app.services import notices  # noqa: F401 (registers the job handlers)
+    from app.services import reminders
+    from app.services.handlers import register
 
+    register()
     if not once:
-        await jobs.run_worker()
+        await reminders.run_worker()
+    await reminders.schedule()
     done = await jobs.run_due_jobs()
     await dispose_engine()
     return f"jobs done: {done}"

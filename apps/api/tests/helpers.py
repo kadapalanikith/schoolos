@@ -159,7 +159,7 @@ async def seed_member(school_id: uuid.UUID, role: str, *, status: str = "active"
     if role == "parent":
         p = await seed_user(phone=rand_phone(), password=None)
     else:
-        p = await seed_user(email=rand_email(role), totp=role == "school_admin")
+        p = await seed_user(email=rand_email(role), totp=role in ("school_admin", "accountant"))
     await add_membership(p, school_id, role, status)
     return p
 

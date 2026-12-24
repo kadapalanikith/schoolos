@@ -14,7 +14,8 @@ log = logging.getLogger("schoolos.http")
 MAX_BODY_BYTES = 1_048_576
 MAX_IMPORT_BYTES = 8_388_608
 _LARGE_PATHS = re.compile(
-    r"^/api/v1/(school/students/import/preview|(me/)?assignments/[0-9a-f-]{36}/files)$"
+    r"^/api/v1/(school/students/import/preview|(me/)?assignments/[0-9a-f-]{36}/files|"
+    r"announcements/[0-9a-f-]{36}/files|conversations/[0-9a-f-]{36}/messages)$"
 )
 
 

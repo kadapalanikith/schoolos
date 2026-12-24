@@ -362,7 +362,7 @@ async def test_email_copies_are_off_by_default_and_carry_no_student_data(s, monk
             db,
             s.w.school,
             [s.w.teacher.memberships["teacher"]],
-            kind="t",
+            kind="exam_schedule",
             title="Exam timetable changed",
             body="The timetable has changed.",
             link="/app/exams",

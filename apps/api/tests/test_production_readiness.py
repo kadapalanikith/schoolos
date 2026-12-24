@@ -294,13 +294,19 @@ def test_production_refuses_unsafe_configuration() -> None:
         "web_app_url": "https://app.example.org",
         "sms_provider": "msg91",
         "msg91_auth_key": "k",
+        "msg91_sender_id": "SCHLOS",
         "msg91_templates": {"parent_login_otp": "t"},
         "email_provider": "disabled",
+        "whatsapp_provider": "disabled",
+        "public_api_url": "https://api.example.org",
         "cors_origins": [],
     }
     Settings(_env_file=None, **good)  # type: ignore[arg-type]
     for bad in (
         {"web_app_url": "http://app.example.org"},
+        {"public_api_url": "http://api.example.org"},
+        {"whatsapp_provider": "development"},
+        {"email_provider": "development"},
         {"redis_url": "redis://cache.internal:6379/0"},
         {"cors_origins": ["http://app.example.org"]},
         {"trusted_proxies": ["0.0.0.0/0"]},

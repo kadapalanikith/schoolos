@@ -1,14 +1,20 @@
 # Handoff
 
-**Date:** 2026-12-16 · **Branch:** `feat/m3-academic-experience` · **Migration head:** `0006`
-**State:** P1, M2 and the readiness audit are merged to `main` (`4db8369`). M3 is complete on its branch, with a security-triage commit, and not merged ([PR #7](https://github.com/kadapalanikith/schoolos/pull/7)). **M4 has not been started.**
-**Verdict:** not safe for real student data yet. See the [readiness report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9 and the [M3 security review](./academics/M3_SECURITY_REVIEW.md) §3.
+**Date:** 2026-12-24 · **Branch:** `feat/m4-finance-communications` · **Migration head:** `0007`
+**State:** P1, M2, the readiness audit (`4db8369`), and M3 (PR #7, `5fd9a02`) are merged to `main`. **M4 (Finance & Communication OS) is complete on `feat/m4-finance-communications` and not merged.** M5 has not been started.
+**Verdict:** not safe for real student or financial data yet. See the [readiness report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9 and the [M4 security review](./finance/M4_SECURITY_REVIEW.md).
 
+**M4:** [report](./PHASE_M4_COMPLETION_REPORT.md) · [finance architecture](./finance/ARCHITECTURE.md) · [data model](./finance/DATA_MODEL.md) · [fee calculation](./finance/FEE_CALCULATION.md) · [ledger rules](./finance/PAYMENT_AND_LEDGER_RULES.md) · [gateway integration](./finance/GATEWAY_INTEGRATION.md) · [webhook security](./finance/WEBHOOK_SECURITY.md) · [reconciliation](./finance/RECONCILIATION_GUIDE.md) · [communication architecture](./communication/ARCHITECTURE.md) · [templates & events](./communication/NOTIFICATION_TEMPLATES_AND_EVENTS.md) · [security review](./finance/M4_SECURITY_REVIEW.md) · decisions TD-056–061
 **M3:** [report](./PHASE_M3_COMPLETION_REPORT.md) · [architecture and workflows](./architecture/M3_ACADEMIC_EXPERIENCE.md) · [API](./API_M3.md) · [grading rules](./academics/GRADING_AND_REPORT_CARDS.md) · [security review](./academics/M3_SECURITY_REVIEW.md) · decisions TD-046–055
 **M2:** [report](./PHASE_M2_COMPLETION_REPORT.md) · [architecture](./architecture/M2_SCHOOL_OPERATIONS.md) · [API](./API_M2.md) · [import guide](./guides/STUDENT_IMPORT_GUIDE.md) · [QR security](./security/ATTENDANCE_QR_SECURITY.md) · decisions TD-033–041
-**Both:** [status](./IMPLEMENTATION_STATUS.md) · [test evidence](./TESTING_REPORT.md)
+**All:** [status](./IMPLEMENTATION_STATUS.md) · [test evidence](./TESTING_REPORT.md)
 
-## M3 in short
+## M4 in short
+
+- **Finance OS:** school-configurable fee heads, versioned fee plans, installments, late fees, student assignments, concession approvals (with optional four-eyes `second_approver`), concurrency-safe invoice generation, append-only ledger with derived balances, manual/cheque/online payments, provider-neutral gateway abstraction (built-in Simulator verified E2E; Razorpay Payment Links adapter contract-tested, live mode disabled by default), reproducible PDFs, daily close reconciliation, and formula-safe CSV reports. New `accountant` role requires TOTP MFA.
+- **Communication OS:** targeted announcements with scheduling, attachments, and acknowledgements; controlled parent–school conversations (teachers scoped to assigned sections, no child–adult DMs); in-app notification center; explicit parent opt-in preferences; scheduled reminders via the PostgreSQL outbox worker; and provider adapters for MSG91 SMS, Meta WhatsApp Cloud API, and Amazon SES v2 (all development-safe and contract-tested against mocks).
+- **Run the worker:** notices, scheduled announcements, reminders, and outbound deliveries wait in the database until `python -m app.cli run-worker` is running.
+- **Local dev DB note:** A verified pre-M4 backup (`0006`) was taken before upgrading to `0007`. The local dev database contains 4,890 synthetic test accounts across 1,984 test schools (including 3,175 active `@example.com` accounts); it remains strictly local and unexposed, and existing accounts were preserved unmodified.
 
 - Teachers set assignments, students hand them in, teachers give feedback, and parents follow progress.
 - Administrators plan exams without clashes. Teachers enter marks, administrators approve and publish.
@@ -94,6 +100,13 @@ SCHOOLOS_E2E_SEED=1 pnpm e2e        # P1 (20 steps), M2 (31), M3 (20); `pnpm e2e
 | `SCHOOLOS_SMS_HOURLY_BUDGET` / `SCHOOLOS_SMS_DAILY_BUDGET` | 500 / 3000 | **new** global SMS caps |
 | `SCHOOLOS_EMAIL_PROVIDER` | `development` | `development` refused in production; `disabled` shows one-time links to admins |
 | `SCHOOLOS_ACADEMIC_EMAILS` | `false` | M3: also email academic notices. Needs an email provider and the worker |
+| `SCHOOLOS_PUBLIC_API_URL` | `http://localhost:8000` | M4: public API base URL for payment/messaging provider callbacks (`https://` in production) |
+| `SCHOOLOS_PAYMENTS_LIVE_ENABLED` | `false` | M4: real-money gate; refused outside production. Keep `false` until `docs/finance/GATEWAY_INTEGRATION.md` §6 is signed off |
+| `SCHOOLOS_SMS_NOTICE_HOURLY_BUDGET` / `_DAILY_BUDGET` | 200 / 1000 | M4: separate SMS budget for school notices so sign-in OTP capacity is protected |
+| `SCHOOLOS_MSG91_WEBHOOK_SECRET` | — | M4: shared secret for `X-SchoolOS-Webhook` delivery reports |
+| `SCHOOLOS_SES_REGION`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_FROM_ADDRESS`, `_CONFIGURATION_SET`, `_SNS_TOPIC_ARN` | — | M4: Amazon SES v2 + SNS (`docs/integrations/EMAIL_SES.md`) |
+| `SCHOOLOS_WHATSAPP_PROVIDER` | `development` | M4: `development`, `disabled`, or `cloud` (`docs/integrations/WHATSAPP_CLOUD.md`) |
+| `SCHOOLOS_WHATSAPP_PHONE_NUMBER_ID`, `_ACCESS_TOKEN`, `_APP_SECRET`, `_TEMPLATES` | — | M4: Meta WhatsApp Cloud API credentials & approved template map |
 | Web/marketing `SCHOOLOS_API_URL` | `http://127.0.0.1:8000` | target of the same-origin `/api/v1` rewrite |
 | E2E: `SCHOOLOS_E2E_SEED`, `E2E_API_URL`, `E2E_WEB_URL`, `E2E_MARKETING_URL`, `E2E_SHOTS_DIR`, `E2E_BROWSER_CHANNEL`, `E2E_HEADED` | | test runner only |
 
@@ -112,4 +125,4 @@ SCHOOLOS_E2E_SEED=1 pnpm e2e        # P1 (20 steps), M2 (31), M3 (20); `pnpm e2e
 
 ## Next step
 
-Review M3, then push the branch and open a pull request into `main`. The three required checks must pass before it can merge. After that, work through the readiness report §9. M4 starts only when requested.
+Review M4 on `feat/m4-finance-communications`, then push the branch and open a pull request into `main` once explicitly approved. Do not start M5. Real student or financial data remains blocked until the production readiness items in `docs/PHASE_M2_PRODUCTION_READINESS_REPORT.md` §9, `docs/finance/GATEWAY_INTEGRATION.md` §6, and `docs/finance/M4_SECURITY_REVIEW.md` §3 are completed.

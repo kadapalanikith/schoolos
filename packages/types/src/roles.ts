@@ -4,12 +4,13 @@
  * permission check as authorization. See docs/USER_ROLES_AND_PERMISSIONS.md.
  */
 
-export const ROLES = ["platform_super_admin", "school_admin", "teacher", "student", "parent"] as const;
+export const ROLES = ["platform_super_admin", "school_admin", "accountant", "teacher", "student", "parent"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   platform_super_admin: "Platform Super Admin",
   school_admin: "School Admin",
+  accountant: "Accountant",
   teacher: "Teacher",
   student: "Student",
   parent: "Parent",
@@ -66,10 +67,21 @@ export const PERMISSIONS = [
   "marks.read.linked_children",
   // fees
   "fees.manage",
+  "fees.record_payments",
+  "fees.approve",
+  "fees.reports.read",
+  "fees.gateway.manage",
+  "fees.read.self",
   "fees.read.linked_children",
+  "fees.pay.linked_children",
   // communication
   "notices.publish",
+  "notices.manage",
   "notices.read",
+  "messages.oversee",
+  "messages.assigned_classes",
+  "messages.linked_children",
+  "communication.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -93,9 +105,17 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "exams.manage",
     "marks.publish",
     "fees.manage",
+    "fees.record_payments",
+    "fees.approve",
+    "fees.reports.read",
+    "fees.gateway.manage",
     "notices.publish",
+    "notices.manage",
     "notices.read",
+    "messages.oversee",
+    "communication.manage",
   ],
+  accountant: ["fees.manage", "fees.record_payments", "fees.reports.read", "calendar.read", "notices.read"],
   teacher: [
     "attendance.mark",
     "attendance.read.assigned_classes",
@@ -109,6 +129,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "marks.enter",
     "notices.publish",
     "notices.read",
+    "messages.assigned_classes",
   ],
   student: [
     "attendance.read.self",
@@ -117,6 +138,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "calendar.read",
     "assignments.submit",
     "marks.read.self",
+    "fees.read.self",
     "notices.read",
   ],
   parent: [
@@ -128,7 +150,9 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "assignments.read.linked_children",
     "marks.read.linked_children",
     "fees.read.linked_children",
+    "fees.pay.linked_children",
     "notices.read",
+    "messages.linked_children",
   ],
 };
 
