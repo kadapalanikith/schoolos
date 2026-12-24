@@ -59,7 +59,7 @@ Every one of the **32 new tables** in migration `0007` enforces:
 | Table | Purpose | Key Constraints / Immutability |
 |---|---|---|
 | `communication_settings` | Per-school channel toggles (`email_enabled`, `sms_enabled`, `whatsapp_enabled`), quiet hours, sender/template config | PK `(school_id)` |
-| `reminder_rules` | School-configurable scheduled reminder rules (`fee_due`, `fee_overdue`, `installment_upcoming`, `unpaid_balance`, `announcement_expiring`, `exam_upcoming`, `assignment_due`) | Per-school days offset, channels, active toggle |
+| `reminder_rules` | School-configurable scheduled reminder rules (`fee_upcoming`, `fee_overdue`, `installment_upcoming`, `exam_upcoming`, `assignment_due`, `announcement_expiring`) | Per-school days offset, channels, active toggle |
 | `announcements` | School/class/section/role-targeted announcements with draft/scheduled/published/archived lifecycle, priority, expiry, `requires_ack` | Published content immutable; audience stored explicitly |
 | `announcement_recipients` | Resolved recipient list per published announcement with `read_at` and `acknowledged_at` timestamps | Unique `(school_id, announcement_id, membership_id)` |
 | `announcement_events` | Audit trail of draft/edit/schedule/publish/cancel/archive actions | **Append-only** |

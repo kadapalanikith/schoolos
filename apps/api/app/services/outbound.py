@@ -321,11 +321,14 @@ async def _deliver(_: AsyncSession, school_id: uuid.UUID, payload: dict[str, Any
             d.status, d.reason = "unknown", "interrupted"
             return
         address, reason = await _recipient(db, d)
+        if address is None:
+            d.status, d.reason = "skipped", reason
+            return
         limit = await ratelimit.hit(
             f"outbound_{d.channel}", str(d.membership_id), PERSON_DAILY_LIMIT, 86400
         )
-        if address is None or not limit.allowed:
-            d.status, d.reason = "skipped", reason or "daily_limit"
+        if not limit.allowed:
+            d.status, d.reason = "skipped", "daily_limit"
             return
         d.status, d.attempts = "sending", d.attempts + 1
         attempts = d.attempts

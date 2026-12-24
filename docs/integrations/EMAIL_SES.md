@@ -36,5 +36,5 @@
 
 Before setting `SCHOOLOS_EMAIL_PROVIDER=ses` in production:
 - Verify sender domain (SPF, DKIM, DMARC) in Amazon SES and move out of SES Sandbox.
-- Configure SNS event destination pointing to `POST /api/v1/webhooks/communication/ses`.
+- Configure SNS event destination pointing to `POST /api/v1/webhooks/messaging/ses`.
 - Execute live staging delivery, hard-bounce, and complaint verification tests.

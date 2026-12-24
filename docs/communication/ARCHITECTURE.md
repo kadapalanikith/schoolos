@@ -33,7 +33,7 @@
 - Supports unread count, read/unread toggle, mark all as read, deep links to the relevant web/mobile screen, and per-user channel preferences (`contact_preferences`).
 
 ### D. Scheduled Reminders & Worker Reliability (`services/reminders.py`, `services/jobs.py`, `services/outbound.py`)
-- **Configurable rules (`reminder_rules`):** Per-school rules for upcoming fee due date, overdue invoice, upcoming installment, unpaid balance, announcement expiration, upcoming examination, and assignment deadline.
+- **Configurable rules (`reminder_rules`):** Per-school rules for the 6 implemented reminder kinds: `fee_upcoming`, `fee_overdue`, `installment_upcoming`, `exam_upcoming`, `assignment_due`, and `announcement_expiring`.
 - **Execution:** Runs inside the existing PostgreSQL transactional outbox worker (`python -m app.cli run-worker`) using `SELECT ... FOR UPDATE SKIP LOCKED`.
 - **Reliability & rate controls:**
   - Idempotent `dedupe_key` per `(school_id, dedupe_key, membership_id, channel)`.

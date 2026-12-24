@@ -42,6 +42,7 @@ PRODUCTION = {
     "SCHOOLOS_PUBLIC_API_URL": "https://api.example.com",
     "SCHOOLOS_SMS_PROVIDER": "msg91",
     "SCHOOLOS_MSG91_AUTH_KEY": "synthetic",
+    "SCHOOLOS_MSG91_SENDER_ID": "SCHLOS",
     "SCHOOLOS_MSG91_TEMPLATES": '{"parent_login_otp": "t"}',
 }
 

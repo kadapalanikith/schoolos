@@ -138,6 +138,9 @@ class RazorpayProvider:
             )
         )
 
+    async def fetch_refund(self, payment_id: str, refund_id: str) -> RefundState:
+        return _refund(await self._call("GET", f"/v1/payments/{payment_id}/refunds/{refund_id}"))
+
     def verify(self, body: bytes, headers: Mapping[str, str]) -> bool:
         given = headers.get("x-razorpay-signature", "").encode("utf-8", "replace")
         return any(

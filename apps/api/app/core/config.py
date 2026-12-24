@@ -199,6 +199,12 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "SCHOOLOS_MSG91_TEMPLATES must map 'parent_login_otp' to a template ID."
                 )
+            if self.environment in ("production", "staging") and not (
+                self.msg91_sender_id and self.msg91_sender_id.strip()
+            ):
+                raise ValueError(
+                    "SCHOOLOS_MSG91_SENDER_ID is required when sms_provider=msg91 in production."
+                )
         return self
 
 

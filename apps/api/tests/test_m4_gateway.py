@@ -456,3 +456,110 @@ async def test_provider_outage_charges_nothing(app, monkeypatch) -> None:
     assert (await f.checkout(inv)).status_code == 201  # and a new attempt is possible at once
     assert checkout.CHECKOUT_MINUTES > 15
     await f.close()
+
+
+async def test_razorpay_fetch_refund() -> None:
+    def answer(r: httpx.Request) -> httpx.Response:
+        assert r.method == "GET" and r.url.path == "/v1/payments/pay_1/refunds/rfnd_1"
+        return httpx.Response(
+            200,
+            json={
+                "id": "rfnd_1",
+                "payment_id": "pay_1",
+                "amount": 25_000,
+                "status": "processed",
+                "receipt": "a" * 32,
+            },
+        )
+
+    p, _ = razorpay(answer)
+    state = await p.fetch_refund("pay_1", "rfnd_1")
+    assert (
+        state.refund_id == "rfnd_1" and state.status == "processed" and state.amount_minor == 25_000
+    )
+
+
+@pytest.mark.db
+async def test_refund_reconciliation_delayed_failed_and_repeated(app, monkeypatch) -> None:
+    """A delayed gateway refund whose webhook is lost is reconciled via compare()/fetch_refund(),
+    idempotently, and a failed refund transitions to failed without touching the ledger."""
+    f, inv = await ready(app)
+    student = inv["student_id"]
+    order = await ok(await f.checkout(inv), 201)
+    await ok(await f.webhook(await f.event(order)))
+    assert await f.balance(student) == 0
+    payment_id = (await ok(await f.admin.get(f"{V1}/fees/payments")))["items"][0]["id"]
+
+    # Patch simulator.refund to return pending first (simulating async gateway refund).
+    async def pending_refund(self, pay_id: str, amount_minor: int, *, reference: str):
+        rf_id = "simrf_delay_" + reference[:12]
+        await simulator.save_refund(
+            rf_id,
+            {
+                "refund_id": rf_id,
+                "payment_id": pay_id,
+                "amount_minor": amount_minor,
+                "status": "pending",
+                "reference": reference,
+            },
+        )
+        return simulator._refund_state(await simulator.load_refund(rf_id))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(simulator.SimulatorProvider, "refund", pending_refund)
+
+    # 1. Delayed refund that later succeeds, reconciled via compare() when webhook is lost.
+    r1 = await ok(
+        await f.accountant.post(
+            f"{V1}/fees/payments/{payment_id}/refunds",
+            json={"amount_minor": 30_000, "reason": "Delayed success"},
+        ),
+        201,
+    )
+    await ok(await f.admin.post(f"{V1}/fees/refunds/{r1['id']}/decide", json={"approve": True}))
+    await f.run_jobs()
+    # Still processing: webhook never came, provider still says pending.
+    mid = next(
+        x for x in (await ok(await f.admin.get(f"{V1}/fees/refunds"))) if x["id"] == r1["id"]
+    )
+    rf1_id = "simrf_delay_" + uuid.UUID(r1["id"]).hex[:12]
+    assert mid["status"] == "processing"
+    assert await f.balance(student) == 0
+
+    # Provider settles the refund, webhook is lost -> compare() finds and applies it once.
+    stored1 = await simulator.load_refund(rf1_id)
+    assert stored1 is not None
+    await simulator.save_refund(rf1_id, {**stored1, "status": "processed"})
+    check1 = await checkout.compare(f.w.school)
+    assert check1.closed_now >= 1 and check1.problems == []
+    assert await f.balance(student) == 30_000
+
+    # Repeating reconciliation changes nothing (idempotent).
+    assert await checkout.refresh_refund(f.w.school, uuid.UUID(r1["id"])) == "ignored"
+    check_again = await checkout.compare(f.w.school)
+    assert check_again.closed_now == 0 and await f.balance(student) == 30_000
+
+    # 2. Delayed refund that fails at provider -> transitions to failed, balance unchanged.
+    r2 = await ok(
+        await f.accountant.post(
+            f"{V1}/fees/payments/{payment_id}/refunds",
+            json={"amount_minor": 20_000, "reason": "Delayed failure"},
+        ),
+        201,
+    )
+    await ok(await f.admin.post(f"{V1}/fees/refunds/{r2['id']}/decide", json={"approve": True}))
+    await f.run_jobs()
+    mid2 = next(
+        x for x in (await ok(await f.admin.get(f"{V1}/fees/refunds"))) if x["id"] == r2["id"]
+    )
+    rf2_id = "simrf_delay_" + uuid.UUID(r2["id"]).hex[:12]
+    assert mid2["status"] == "processing"
+    stored2 = await simulator.load_refund(rf2_id)
+    assert stored2 is not None
+    await simulator.save_refund(rf2_id, {**stored2, "status": "failed"})
+    check2 = await checkout.compare(f.w.school)
+    assert check2.closed_now >= 1 and check2.problems == []
+    final2 = next(
+        x for x in (await ok(await f.admin.get(f"{V1}/fees/refunds"))) if x["id"] == r2["id"]
+    )
+    assert final2["status"] == "failed" and await f.balance(student) == 30_000
+    await f.close()

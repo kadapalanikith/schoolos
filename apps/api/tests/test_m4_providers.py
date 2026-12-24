@@ -218,3 +218,34 @@ async def test_whatsapp_country_and_budget_limits() -> None:
 def test_half_configured_providers_stop_the_start(missing: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         settings(**missing)
+
+
+async def test_sns_rejects_expired_certificate() -> None:
+    ses._certificates.clear()
+    key = rsa.generate_private_key(65537, 2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "sns.amazonaws.com")])
+    expired_pem = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(UTC) - timedelta(days=10))
+        .not_valid_after(datetime.now(UTC) - timedelta(days=1))
+        .sign(key, hashes.SHA256())
+        .public_bytes(serialization.Encoding.PEM)
+    )
+    m = {
+        "Type": "Notification",
+        "MessageId": "expired-1",
+        "TopicArn": TOPIC,
+        "Message": '{"eventType":"Bounce"}',
+        "Timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "SignatureVersion": "2",
+        "SigningCertURL": "https://sns.ap-south-1.amazonaws.com/expired-cert.pem",
+    }
+    sig = key.sign(ses.signed_text(m), padding.PKCS1v15(), hashes.SHA256())
+    signed = {**m, "Signature": base64.b64encode(sig).decode()}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, content=expired_pem))
+    assert not await ses.verify_sns(signed, TOPIC, transport)
+    assert "https://sns.ap-south-1.amazonaws.com/expired-cert.pem" not in ses._certificates

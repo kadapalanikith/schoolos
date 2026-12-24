@@ -173,11 +173,21 @@ def test_production_refuses_development_sms_and_weak_secrets() -> None:
                 "msg91_templates": {"parent_login_otp": "t"},
             }
         )  # type: ignore[arg-type]
+    with pytest.raises(ValidationError, match="SENDER_ID"):
+        Settings(
+            **{
+                **prod,
+                "sms_provider": "msg91",
+                "msg91_auth_key": SecretStr("k"),
+                "msg91_templates": {"parent_login_otp": "t"},
+            }
+        )  # type: ignore[arg-type]
     ok = Settings(
         **{
             **prod,
             "sms_provider": "msg91",
             "msg91_auth_key": SecretStr("k"),
+            "msg91_sender_id": "SCHLOS",
             "msg91_templates": {"parent_login_otp": "t"},
         }
     )  # type: ignore[arg-type]
@@ -201,6 +211,7 @@ def test_dev_outbox_routes_absent_in_production(monkeypatch) -> None:  # type: i
     monkeypatch.setenv("SCHOOLOS_SECRET_KEY", "y" * 48)
     monkeypatch.setenv("SCHOOLOS_SMS_PROVIDER", "msg91")
     monkeypatch.setenv("SCHOOLOS_MSG91_AUTH_KEY", "k")
+    monkeypatch.setenv("SCHOOLOS_MSG91_SENDER_ID", "SCHLOS")
     monkeypatch.setenv("SCHOOLOS_MSG91_TEMPLATES", '{"parent_login_otp": "t"}')
     monkeypatch.setenv("SCHOOLOS_EMAIL_PROVIDER", "disabled")
     monkeypatch.setenv("SCHOOLOS_WHATSAPP_PROVIDER", "disabled")

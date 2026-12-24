@@ -26,7 +26,7 @@ Every external template in `outbound.TEMPLATES` allows **only** `variables = ("s
 | Event Kind | Trigger | In-App Notice | External Template Key | Deep Link Target |
 |---|---|---|---|---|
 | `fee_invoice` | Fee invoice issued | ✅ | `fee_invoice` | `/app/fees/invoices/{id}` |
-| `fee_reminder` | Scheduled due / overdue / unpaid balance rule | ✅ | `fee_reminder` | `/app/fees` |
+| `fee_reminder` | Scheduled `fee_upcoming` or `fee_overdue` rule | ✅ | `fee_reminder` | `/app/fees` |
 | `installment_upcoming` | Scheduled upcoming installment rule | ✅ | `fee_reminder` | `/app/fees` |
 | `payment_received` | Payment confirmed (manual, cheque cleared, or gateway) | ✅ | `payment_update` | `/app/fees` |
 | `payment_failed` | Gateway payment failed or cheque bounced | ✅ | `payment_update` | `/app/fees` |

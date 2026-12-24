@@ -7,10 +7,12 @@
 
 All payment gateways sit behind the `PaymentProvider` protocol (`apps/api/app/integrations/payments/base.py`):
 
-- `create_order(creds, request) -> CreatedOrder`
-- `fetch_order(creds, provider_order_id) -> OrderState`
-- `verify_webhook(creds, body, headers) -> WebhookEvent`
-- `refund_payment(creds, provider_payment_id, amount_minor, idempotency_key, notes) -> RefundResult`
+- `create_order(request) -> CreatedOrder`
+- `fetch_order(provider_order_id) -> OrderState`
+- `refund(payment_id, amount_minor, *, reference) -> RefundState`
+- `fetch_refund(payment_id, refund_id) -> RefundState`
+- `verify(body, headers) -> bool`
+- `parse(body, headers) -> ProviderEvent`
 
 **Zero PCI-DSS cardholder data scope:** SchoolOS uses **provider-hosted checkout pages** (e.g., Razorpay Payment Links). Neither the web app nor the mobile app ever collects, transmits, or stores card numbers, CVVs, UPI PINs, or netbanking credentials.
 

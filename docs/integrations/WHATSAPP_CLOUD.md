@@ -17,7 +17,7 @@
 - **Approved templates only:** Free-form text messages are not supported by the adapter. Every message sends a versioned, pre-approved Meta `template` with allowlisted body parameters (`school` only).
 - **Parent opt-in consent required:** Messages are sent only to verified parent phone numbers with explicit `contact_preferences.whatsapp_opt_in = true`. Marketing messages are not sent.
 - **Country & spend controls:** Enforces `SCHOOLOS_SMS_ALLOWED_COUNTRY_CODES` (default `["91"]`) and per-person daily limits.
-- **Webhook verification:** Delivery/failure status callbacks (`POST /api/v1/webhooks/communication/whatsapp`) verify `X-Hub-Signature-256` (`sha256=<hex HMAC-SHA256>` over exact raw bytes with `SCHOOLOS_WHATSAPP_APP_SECRET`) using constant-time comparison.
+- **Webhook verification:** Delivery/failure status callbacks (`POST /api/v1/webhooks/messaging/whatsapp`) verify `X-Hub-Signature-256` (`sha256=<hex HMAC-SHA256>` over exact raw bytes with `SCHOOLOS_WHATSAPP_APP_SECRET`) using constant-time comparison.
 
 ## 3. Configuration Variables
 
@@ -34,5 +34,5 @@
 Before setting `SCHOOLOS_WHATSAPP_PROVIDER=cloud`:
 - Complete Meta Business verification and register a dedicated sender phone number.
 - Submit and obtain Utility-category approval for all 6 SchoolOS templates (`fee_invoice`, `fee_reminder`, `payment_update`, `announcement`, `academic_update`, `school_message`).
-- Configure webhook subscription in Meta Developer Console pointing to `https://<api>/api/v1/webhooks/communication/whatsapp`.
+- Configure webhook subscription in Meta Developer Console pointing to `https://<api>/api/v1/webhooks/messaging/whatsapp`.
 - Complete live test delivery and status-callback verification in staging.

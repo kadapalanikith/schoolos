@@ -39,11 +39,13 @@ log = logging.getLogger("schoolos.reminders")
 START_HOUR = 8  # school time
 HEARTBEAT = "worker:seen"
 Channels = tuple[str, ...]
-_done: dict[uuid.UUID, date] = {}
 
 
 async def schedule(school_id: uuid.UUID | None = None, now: datetime | None = None) -> int:
-    """Adds today's jobs for schools where the day has started. Returns the number of schools."""
+    """Adds today's jobs for schools where the day has started. Relies on unique job dedupe keys
+    (ON CONFLICT DO NOTHING) rather than an in-memory cache, so rules enabled mid-day still run
+    the same day and repeated rounds never create duplicate reminders. Returns the number of
+    schools checked."""
     at = now or datetime.now(UTC)
     async with scoped_session(scope="platform") as db:
         stmt = select(School.id, School.timezone).where(School.status == "active")
@@ -55,7 +57,7 @@ async def schedule(school_id: uuid.UUID | None = None, now: datetime | None = No
     count = 0
     for school, local in schools:
         today = local.date()
-        if local.hour < START_HOUR or (now is None and _done.get(school) == today):
+        if local.hour < START_HOUR:
             continue
         async with scoped_session(school_id=school) as db:
             await enqueue(
@@ -74,8 +76,6 @@ async def schedule(school_id: uuid.UUID | None = None, now: datetime | None = No
                     {"kind": kind, "day": str(today)},
                     key=f"reminder:{kind}:{today}",
                 )
-        if now is None:
-            _done[school] = today
         count += 1
     return count
 

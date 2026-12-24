@@ -472,6 +472,17 @@ async def apply_refund(
     return "ignored"
 
 
+async def check_refund_later(db: AsyncSession, r: FeeRefund, when: datetime, why: str) -> None:
+    await enqueue(
+        db,
+        r.school_id,
+        "payment.refund.check",
+        {"refund_id": str(r.id)},
+        key=f"payment.refund.check:{r.id}:{why}",
+        run_at=when,
+    )
+
+
 async def send_refund_later(db: AsyncSession, r: FeeRefund) -> None:
     await enqueue(
         db,
@@ -483,35 +494,86 @@ async def send_refund_later(db: AsyncSession, r: FeeRefund) -> None:
 
 
 @handler("payment.refund")
-async def _refund(db: AsyncSession, school_id: uuid.UUID, payload: dict[str, Any]) -> None:
-    """Repeating it is safe: the provider gets our refund id as its idempotency key."""
-    r = await db.get(FeeRefund, uuid.UUID(payload["refund_id"]))
-    if r is None or r.status != "processing" or r.provider_refund_id:
-        return
-    p = await db.get(FeePayment, r.payment_id)
-    assert p is not None and p.order_id is not None and p.provider_payment_id is not None
-    o = await db.get(PaymentOrder, p.order_id)
-    assert o is not None
-    account = await db.get(PaymentGatewayAccount, o.account_id)
-    assert account is not None
-    try:
-        state = await provider_for(account).refund(
-            p.provider_payment_id, r.amount_minor, reference=r.id.hex
+async def _refund(_: AsyncSession, school_id: uuid.UUID, payload: dict[str, Any]) -> None:
+    """Repeating it is safe: the provider gets our refund id as its idempotency key.
+    Runs the external HTTP call between two short transactions so no DB lock is held."""
+    refund_id = uuid.UUID(payload["refund_id"])
+    async with scoped_session(school_id=school_id) as db:
+        r = await db.get(FeeRefund, refund_id)
+        if r is None or r.status != "processing" or r.provider_refund_id:
+            return
+        p = await db.get(FeePayment, r.payment_id)
+        assert p is not None and p.order_id is not None and p.provider_payment_id is not None
+        o = await db.get(PaymentOrder, p.order_id)
+        assert o is not None
+        account = await db.get(PaymentGatewayAccount, o.account_id)
+        assert account is not None
+        provider = provider_for(account)
+        account_id, payment_ref, amount, reference = (
+            account.id,
+            p.provider_payment_id,
+            r.amount_minor,
+            r.id.hex,
         )
+    try:
+        state = await provider.refund(payment_ref, amount, reference=reference)
     except PaymentProviderError as exc:
         if exc.code != "rejected":
             raise  # tried again later; after the last attempt it stays visible as a failed job
-        r.status, r.failure_code = "failed", "provider_rejected"
+        async with scoped_session(school_id=school_id) as db:
+            r = await db.get(FeeRefund, refund_id, with_for_update=True)
+            if r is not None and r.status == "processing":
+                r.status, r.failure_code = "failed", "provider_rejected"
         return
-    if await apply_refund(db, state, account) == "review":
-        raise RuntimeError("the provider refunded something else")
+    async with scoped_session(school_id=school_id) as db:
+        account = await db.get(PaymentGatewayAccount, account_id)
+        assert account is not None
+        outcome = await apply_refund(db, state, account)
+        if outcome == "review":
+            raise RuntimeError("the provider refunded something else")
+        if state.status == "pending":
+            r = await db.get(FeeRefund, refund_id)
+            if r is not None and r.status == "processing":
+                await check_refund_later(db, r, datetime.now(UTC) + timedelta(minutes=5), "pending")
+
+
+async def refresh_refund(school_id: uuid.UUID, refund_id: uuid.UUID) -> Outcome:
+    """Asks the provider about a processing refund and applies the answer."""
+    async with scoped_session(school_id=school_id) as db:
+        r = await db.get(FeeRefund, refund_id)
+        if r is None or r.status != "processing" or not r.provider_refund_id:
+            return "ignored"
+        p = await db.get(FeePayment, r.payment_id)
+        assert p is not None and p.order_id is not None and p.provider_payment_id is not None
+        o = await db.get(PaymentOrder, p.order_id)
+        assert o is not None
+        account = await db.get(PaymentGatewayAccount, o.account_id)
+        assert account is not None
+        provider = provider_for(account)
+        account_id, payment_ref, remote_refund_id = (
+            account.id,
+            p.provider_payment_id,
+            r.provider_refund_id,
+        )
+    state = await provider.fetch_refund(payment_ref, remote_refund_id)
+    async with scoped_session(school_id=school_id) as db:
+        account = await db.get(PaymentGatewayAccount, account_id)
+        assert account is not None
+        return await apply_refund(db, state, account)
+
+
+@handler("payment.refund.check")
+async def _check_refund(_: AsyncSession, school_id: uuid.UUID, payload: dict[str, Any]) -> None:
+    await refresh_refund(school_id, uuid.UUID(payload["refund_id"]))
 
 
 # ---- comparing with the provider -----------------------------------------------------------------
 
 
 async def compare(school_id: uuid.UUID, days: int = 14, limit: int = 60) -> GatewayCheck:
-    """Recent orders against the provider's records. Finds payments whose webhook never came."""
+    """Recent orders and processing refunds against the provider's records. Finds payments and
+    refunds whose webhook never came."""
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     async with scoped_session(school_id=school_id) as db:
         rows = list(
             (
@@ -519,10 +581,24 @@ async def compare(school_id: uuid.UUID, days: int = 14, limit: int = 60) -> Gate
                     select(PaymentOrder)
                     .where(
                         PaymentOrder.provider_order_id.is_not(None),
-                        PaymentOrder.created_at > datetime.now(UTC) - timedelta(days=days),
+                        PaymentOrder.created_at > cutoff,
                     )
                     # What isn't settled matters most.
                     .order_by(PaymentOrder.status == "paid", PaymentOrder.created_at.desc())
+                    .limit(limit)
+                )
+            ).scalars()
+        )
+        pending_refunds = list(
+            (
+                await db.execute(
+                    select(FeeRefund)
+                    .where(
+                        FeeRefund.status == "processing",
+                        FeeRefund.provider_refund_id.is_not(None),
+                        FeeRefund.created_at > cutoff,
+                    )
+                    .order_by(FeeRefund.created_at.desc())
                     .limit(limit)
                 )
             ).scalars()
@@ -552,5 +628,25 @@ async def compare(school_id: uuid.UUID, days: int = 14, limit: int = 60) -> Gate
             elif after.status == "paid" and before != "paid":
                 out.confirmed_now += 1
             elif after.status != before:
+                out.closed_now += 1
+    for r in pending_refunds:
+        try:
+            outcome = await refresh_refund(school_id, r.id)
+        except PaymentProviderError as exc:
+            out.unreachable += 1
+            if exc.code in ("auth_failed", "rejected"):
+                out.problems.append(f"{r.provider_refund_id}: the provider refused ({exc.code}).")
+            continue
+        except AppError as exc:
+            out.unreachable += 1
+            out.problems.append(f"{r.provider_refund_id}: {exc.message}")
+            continue
+        out.checked += 1
+        async with scoped_session(school_id=school_id) as db:
+            after_r = await db.get(FeeRefund, r.id)
+            assert after_r is not None
+            if outcome == "review":
+                out.problems.append(f"{r.provider_refund_id}: refund differs from our record.")
+            elif after_r.status != "processing":
                 out.closed_now += 1
     return out

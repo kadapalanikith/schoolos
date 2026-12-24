@@ -129,7 +129,9 @@ class SesProvider:
 # ---- events through SNS --------------------------------------------------------------------------
 
 _HOST = re.compile(r"^sns\.[a-z0-9-]{3,30}\.amazonaws\.com$")
-_certificates: dict[str, rsa.RSAPublicKey] = {}
+_CERT_CACHE_MAX = 32
+_CERT_CACHE_TTL = timedelta(hours=24)
+_certificates: dict[str, tuple[rsa.RSAPublicKey, datetime]] = {}
 
 
 def sns_url(url: str) -> bool:
@@ -150,16 +152,30 @@ def signed_text(m: dict[str, Any]) -> bytes:
 async def _key(url: str, transport: httpx.AsyncBaseTransport | None) -> rsa.RSAPublicKey | None:
     if not sns_url(url) or not urlsplit(url).path.endswith(".pem"):
         return None
-    if url not in _certificates:
-        async with httpx.AsyncClient(timeout=5.0, transport=transport) as client:
-            r = await client.get(url)
-        if r.status_code != 200:
-            return None
-        key = x509.load_pem_x509_certificate(r.content).public_key()
-        if not isinstance(key, rsa.RSAPublicKey):
-            return None
-        _certificates[url] = key
-    return _certificates[url]
+    now = datetime.now(UTC)
+    cached = _certificates.get(url)
+    if cached is not None:
+        if cached[1] > now:
+            return cached[0]
+        _certificates.pop(url, None)
+    async with httpx.AsyncClient(timeout=5.0, transport=transport) as client:
+        r = await client.get(url)
+    if r.status_code != 200:
+        return None
+    cert = x509.load_pem_x509_certificate(r.content)
+    if cert.not_valid_before_utc > now or cert.not_valid_after_utc <= now:
+        return None
+    key = cert.public_key()
+    if not isinstance(key, rsa.RSAPublicKey):
+        return None
+    # Evict expired entries first, then oldest entry if bounded capacity is reached.
+    for old_url, (_, exp) in list(_certificates.items()):
+        if exp <= now:
+            _certificates.pop(old_url, None)
+    while len(_certificates) >= _CERT_CACHE_MAX:
+        _certificates.pop(next(iter(_certificates)))
+    _certificates[url] = (key, min(cert.not_valid_after_utc, now + _CERT_CACHE_TTL))
+    return key
 
 
 async def verify_sns(

@@ -670,3 +670,82 @@ async def test_leave_decisions_are_told(app) -> None:
     n = await ok(await s.parent.get(f"{V1}/me/notifications"))
     assert n["items"][0]["title"] == "Leave request approved"
     await s.close()
+
+
+@pytest.mark.db
+async def test_reminder_rule_enabled_after_daily_schedule_runs_same_day(app) -> None:
+    """Enabling a reminder rule after an earlier daily schedule() run still fires the same day,
+    and subsequent schedule() rounds do not duplicate the reminder."""
+    f = await fee_school(app)
+    child = f.w.students[0]
+    await f.invoice(child, 10_000, due_in=3)
+    # First daily schedule runs with no reminder rule enabled.
+    await reminders.schedule(f.w.school, eight())
+    await f.run_jobs()
+    before = await ok(await f.parent.get(f"{V1}/me/notifications", params={"limit": 100}))
+    assert not any(x["kind"] == "fee_reminder" for x in before["items"])
+
+    # Admin enables fee_upcoming mid-day; next schedule() round picks it up the same day.
+    await rule(f, "fee_upcoming", [3])
+    await reminders.schedule(f.w.school, eight() + timedelta(hours=2))
+    await f.run_jobs()
+    after = await ok(await f.parent.get(f"{V1}/me/notifications", params={"limit": 100}))
+    assert sum(1 for x in after["items"] if x["kind"] == "fee_reminder") == 1
+
+    # Running schedule() again later the same day never duplicates the reminder.
+    await reminders.schedule(f.w.school, eight() + timedelta(hours=4))
+    await f.run_jobs()
+    again = await ok(await f.parent.get(f"{V1}/me/notifications", params={"limit": 100}))
+    assert sum(1 for x in again["items"] if x["kind"] == "fee_reminder") == 1
+    await f.close()
+
+
+@pytest.mark.db
+async def test_skipped_outbound_does_not_burn_daily_quota(app) -> None:
+    """Skipped deliveries (opted_out / no_consent) must not consume PERSON_DAILY_LIMIT."""
+    f = await fee_school(app)
+    child = f.w.students[0]
+    await channels_on(f, email_enabled=False, whatsapp_enabled=False)
+    await ok(
+        await f.parent.put(
+            f"{V1}/me/contact-preferences", json={"channel": "sms", "allowed": False}
+        )
+    )
+    for _ in range(outbound.PERSON_DAILY_LIMIT + 1):
+        await f.invoice(child, 1_000)
+    await f.run_jobs()
+    # Parent opts back in; next SMS must succeed rather than hit daily_limit.
+    await ok(
+        await f.parent.put(f"{V1}/me/contact-preferences", json={"channel": "sms", "allowed": True})
+    )
+    await f.invoice(child, 2_000)
+    await f.run_jobs()
+    page = await ok(await f.admin.get(f"{V1}/communication/deliveries", params={"channel": "sms"}))
+    assert page["items"][0]["status"] == "sent"
+    await f.close()
+
+
+@pytest.mark.db
+async def test_communication_file_download_is_rate_limited(app, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from app.core import ratelimit
+
+    f = await fee_school(app)
+    a = await ok(await f.admin.post(f"{V1}/announcements", json=draft()), 201)
+    detail = await ok(
+        await f.admin.post(
+            f"{V1}/announcements/{a['summary']['id']}/files",
+            json={"file_name": "note.pdf", "data": b64(PDF)},
+        ),
+        201,
+    )
+    fid = detail["files"][0]["id"]
+    assert (await f.admin.get(f"{V1}/communication-files/{fid}")).status_code == 200
+
+    async def blocked(*_args, **_kwargs):
+        return SimpleNamespace(allowed=False)
+
+    monkeypatch.setattr(ratelimit, "hit", blocked)
+    assert code(await f.admin.get(f"{V1}/communication-files/{fid}")) == "429 rate_limited"
+    await f.close()

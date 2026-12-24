@@ -501,6 +501,9 @@ async def download(file_id: uuid.UUID, principal: Principal = Depends(require())
     """Access follows the announcement or the conversation the file belongs to, at this moment."""
     from app.api.v1.conversations import load_conversation
 
+    if not (await ratelimit.hit("comm_file", str(principal.user_id), 120, 3600)).allowed:
+        raise AppError("rate_limited", "Too many downloads. Try again later.", 429)
+
     async with tenant(principal) as db:
         f = (
             await db.execute(

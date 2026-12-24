@@ -40,6 +40,19 @@ async def save(order_id: str, state: dict[str, Any]) -> None:
     await get_redis().set(_key(order_id), json.dumps(state), ex=TTL)
 
 
+def _refund_key(refund_id: str) -> str:
+    return f"dev:payments:refund:{refund_id}"
+
+
+async def load_refund(refund_id: str) -> dict[str, Any] | None:
+    raw = await get_redis().get(_refund_key(refund_id))
+    return json.loads(raw) if raw else None
+
+
+async def save_refund(refund_id: str, state: dict[str, Any]) -> None:
+    await get_redis().set(_refund_key(refund_id), json.dumps(state), ex=TTL)
+
+
 class SimulatorProvider:
     name = "simulator"
 
@@ -71,13 +84,24 @@ class SimulatorProvider:
         return _state(d)
 
     async def refund(self, payment_id: str, amount_minor: int, *, reference: str) -> RefundState:
-        return RefundState(
-            refund_id="simrf_" + hashlib.sha256(reference.encode()).hexdigest()[:20],
-            payment_id=payment_id,
-            amount_minor=amount_minor,
-            status="processed",
-            reference=reference,
-        )
+        refund_id = "simrf_" + hashlib.sha256(reference.encode()).hexdigest()[:20]
+        existing = await load_refund(refund_id)
+        if existing is None:
+            existing = {
+                "refund_id": refund_id,
+                "payment_id": payment_id,
+                "amount_minor": amount_minor,
+                "status": "processed",
+                "reference": reference,
+            }
+            await save_refund(refund_id, existing)
+        return _refund_state(existing)
+
+    async def fetch_refund(self, payment_id: str, refund_id: str) -> RefundState:
+        d = await load_refund(refund_id)
+        if d is None or d.get("payment_id") != payment_id:
+            raise PaymentProviderError("rejected")
+        return _refund_state(d)
 
     def sign(self, body: bytes) -> str:
         secret = self._credentials.webhook_secrets[0]
@@ -110,3 +134,13 @@ def _state(d: dict[str, Any]) -> OrderState:
         else ()
     )
     return OrderState(status=d["status"], reference=d["reference"], payments=paid)
+
+
+def _refund_state(d: dict[str, Any]) -> RefundState:
+    return RefundState(
+        refund_id=str(d["refund_id"]),
+        payment_id=str(d["payment_id"]),
+        amount_minor=int(d["amount_minor"]),
+        status=d["status"],
+        reference=d.get("reference"),
+    )
