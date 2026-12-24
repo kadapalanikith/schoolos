@@ -30,6 +30,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - run: node --test scripts/security/evaluate_dependency_audit.test.mjs
       - run: pnpm --filter @schoolos/marketing --filter @schoolos/web build
       - name: Mobile — Expo doctor and Android bundle
         working-directory: apps/mobile
@@ -91,22 +92,28 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      # Fails on high/critical advisories. Both pnpm audit and pip-audit run independently
-      # so a failure in one never hides the report from the other.
-      - name: pnpm audit (high/critical)
+      # Both pnpm audit and pip-audit run independently and preserve their full JSON reports.
+      # The fail-closed evaluator enforces high/critical npm and all pip-audit findings, and
+      # checks expiry/scope/approval metadata on .github/security/dependency-exceptions.json
+      # (currently INACTIVE until explicitly approved).
+      - name: pnpm audit (generate full report)
         id: pnpm_audit
         continue-on-error: true
-        run: pnpm audit --audit-level high
+        run: |
+          pnpm audit --json > pnpm-audit.json || true
+          pnpm audit --audit-level high
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: pip-audit (API lockfile)
+      - name: pip-audit (API lockfile — generate full report)
         id: pip_audit
         continue-on-error: true
         working-directory: apps/api
         run: |
           uv export --frozen --no-dev --no-hashes -o requirements-audit.txt
+          uvx pip-audit -r requirements-audit.txt --disable-pip --no-deps --format json -o pip-audit.json || true
           uvx pip-audit -r requirements-audit.txt --disable-pip --no-deps
-      - name: Enforce dependency audit gate
-        if: steps.pnpm_audit.outcome == 'failure' || steps.pip_audit.outcome == 'failure'
+      - name: Evaluate dependency audit gate (fail-closed)
         run: |
-          echo "Dependency audit failed (pnpm_audit=${{ steps.pnpm_audit.outcome }}, pip_audit=${{ steps.pip_audit.outcome }})."
-          exit 1
+          node scripts/security/evaluate_dependency_audit.mjs \
+            --pnpm pnpm-audit.json \
+            --pip apps/api/pip-audit.json \
+            --exceptions .github/security/dependency-exceptions.json

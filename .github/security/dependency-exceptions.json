@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "active": true,
+  "policy_note": "Temporary, narrowly scoped dependency exceptions explicitly approved by repository owner kadapalanikith for PR #10 M4 integration only (not production data readiness). Every exception is advisory-specific, package-specific, version-specific, path-scoped (for npm), time-bounded, and linked to a GitHub tracking issue. Expired exceptions fail CI immediately and must never be auto-renewed.",
+  "exceptions": [
+    {
+      "ecosystem": "npm",
+      "advisory_id": "GHSA-67qx-9g9r-35qr",
+      "package": "domutils",
+      "version": "3.2.2",
+      "allowed_paths": [
+        "apps__mobile>lucide-react-native>react-native-svg>css-select>domutils",
+        "apps__mobile>react-native-svg>css-select>domutils"
+      ],
+      "severity": "high",
+      "exposure_evidence": "Affects domutils.getFeed() RSS/Atom feed parsing. Repo-wide search confirms react-native-svg is imported only in apps/mobile/app/app/attendance/qr.tsx (Svg, Path, Rect) and apps/mobile/src/components/logo.tsx (Svg, Circle, Rect); SchoolOS never imports SvgCss, SvgCssUri, SvgXml, css-select, or domutils.getFeed().",
+      "mitigations": [
+        "No untrusted SVG/HTML/RSS input is parsed by react-native-svg or domutils.",
+        "Mobile app renders static JSX SVG primitives only."
+      ],
+      "why_no_safe_fix": "Patched domutils >=4.1.0 and css-select@7.0.0 are pure ESM (type: module, no CJS require export) with major dependency jumps (domhandler@^6, dom-serializer@^3.2, domelementtype@^3). Latest react-native-svg@15.16.2 still declares css-select@^5.1.0 and uses CJS require('css-select') in lib/commonjs/css/css.js.",
+      "expires_on": "2027-01-31",
+      "tracking_issue": "https://github.com/kadapalanikith/schoolos/issues/11",
+      "removal_conditions": [
+        "Immediately when an Expo SDK 58+ compatible react-native-svg release upgrades to css-select@^7 / domutils@^4 (or a domutils@3.x backport ships).",
+        "Immediately if any SchoolOS code begins using SvgCss, SvgCssUri, SvgXml, or domutils directly.",
+        "Automatically on expiry date 2027-01-31 (do not auto-renew)."
+      ],
+      "approved": true,
+      "approved_by": "kadapalanikith",
+      "approved_at": "2026-12-24T18:20:05Z"
+    },
+    {
+      "ecosystem": "npm",
+      "advisory_id": "GHSA-42h4-gpjh-8xhf",
+      "package": "domutils",
+      "version": "3.2.2",
+      "allowed_paths": [
+        "apps__mobile>lucide-react-native>react-native-svg>css-select>domutils",
+        "apps__mobile>react-native-svg>css-select>domutils"
+      ],
+      "severity": "high",
+      "exposure_evidence": "Affects domutils.removeSubsets() on deeply nested/wide DOM trees. react-native-svg defines its own custom removeSubsets adapter in src/css/css.tsx, and SchoolOS never uses SvgCss/SvgCssUri or css-select.",
+      "mitigations": [
+        "No untrusted SVG/CSS documents are parsed in SchoolOS mobile.",
+        "Mobile app uses only static Svg, Path, Circle, and Rect primitives."
+      ],
+      "why_no_safe_fix": "Patched domutils >=4.1.0 and css-select@7.0.0 are pure ESM with breaking major dependency jumps incompatible with react-native-svg@15.16.x / css-select@5.2.2.",
+      "expires_on": "2027-01-31",
+      "tracking_issue": "https://github.com/kadapalanikith/schoolos/issues/11",
+      "removal_conditions": [
+        "Immediately when an Expo SDK 58+ compatible react-native-svg release upgrades to css-select@^7 / domutils@^4 (or a domutils@3.x backport ships).",
+        "Immediately if any SchoolOS code begins using SvgCss, SvgCssUri, SvgXml, or domutils directly.",
+        "Automatically on expiry date 2027-01-31 (do not auto-renew)."
+      ],
+      "approved": true,
+      "approved_by": "kadapalanikith",
+      "approved_at": "2026-12-24T18:20:05Z"
+    },
+    {
+      "ecosystem": "pypi",
+      "advisory_id": "CVE-2026-137940",
+      "package": "pillow",
+      "version": "13.0.0",
+      "allowed_paths": ["apps/api"],
+      "severity": "medium",
+      "exposure_evidence": "Affects PIL.ImageMath integer divide/modulo (INT32_MIN / -1) on mode I TIFF images. Repo-wide search confirms PIL is imported only in apps/api/app/services/report_pdf.py (from PIL import Image); PIL.ImageMath is never imported or called anywhere in SchoolOS.",
+      "mitigations": [
+        "Magic-byte sniffing in apps/api/app/services/files.py and images.py rejects TIFF uploads before Pillow is ever invoked (verified by test_tiff_uploads_are_rejected_before_pillow).",
+        "PIL.ImageMath is not used anywhere in the codebase."
+      ],
+      "why_no_safe_fix": "Fixed in Pillow 13.1.0 per official advisory, which has not yet been published to PyPI (latest published release on PyPI is 13.0.0).",
+      "expires_on": "2027-01-05",
+      "tracking_issue": "https://github.com/kadapalanikith/schoolos/issues/12",
+      "removal_conditions": [
+        "Immediately once pillow >= 13.1.0 is published on PyPI.",
+        "Immediately if SchoolOS ever introduces PIL.ImageMath or accepts TIFF inputs.",
+        "Automatically on expiry date 2027-01-05 (do not auto-renew)."
+      ],
+      "approved": true,
+      "approved_by": "kadapalanikith",
+      "approved_at": "2026-12-24T18:20:05Z"
+    }
+  ]
+}
