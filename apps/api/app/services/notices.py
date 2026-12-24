@@ -20,10 +20,12 @@ from app.core.config import get_settings
 from app.integrations.email import send_email
 from app.models import (
     Assignment,
+    ContactPreference,
     Enrollment,
     Exam,
     ExamSitting,
     GuardianLink,
+    LeaveRequest,
     Membership,
     Notification,
     ReportCard,
@@ -33,8 +35,40 @@ from app.models import (
     Submission,
     User,
 )
-from app.services import academics, ops
+from app.services import academics, ops, outbound
 from app.services.jobs import enqueue, handler
+
+# The kinds whose full text SCHOOLOS_ACADEMIC_EMAILS may send by email.
+ACADEMIC_KINDS = frozenset(
+    {
+        "assignment",
+        "assignment_due",
+        "assignment_returned",
+        "assignment_reviewed",
+        "exam_schedule",
+        "results",
+        "report_card",
+    }
+)
+
+
+async def guardian_members(
+    db: AsyncSession, students: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """student -> their verified guardians, without the student."""
+    out: dict[uuid.UUID, set[uuid.UUID]] = {i: set() for i in students}
+    rows = await db.execute(
+        select(GuardianLink.student_id, Membership.id)
+        .join(Membership, Membership.id == GuardianLink.parent_membership_id)
+        .where(
+            GuardianLink.student_id.in_(list(out)),
+            GuardianLink.status == "verified",
+            Membership.status == "active",
+        )
+    )
+    for s, m in rows.all():
+        out[s].add(m)
+    return out
 
 
 async def family_memberships(
@@ -77,8 +111,10 @@ async def notify(
     body: str,
     link: str,
     key: str,
+    channels: Iterable[str] = ("email",),
 ) -> int:
-    """Creates each notice once, however often the job runs."""
+    """Creates each notice once, however often the job runs. `channels`: where else to say that
+    there is something new, if the school and the person allow it (services/outbound.py)."""
     rows = [
         {
             "id": uuid.uuid4(),
@@ -100,15 +136,25 @@ async def notify(
                 insert(Notification)
                 .values(rows)
                 .on_conflict_do_nothing()
-                .returning(Notification.id)
+                .returning(Notification.id, Notification.membership_id)
             )
-        ).scalars()
+        ).all()
     )
-    if get_settings().academic_emails:
-        for n in created:
+    if get_settings().academic_emails and kind in ACADEMIC_KINDS:
+        for n, _ in created:
             await enqueue(
                 db, school_id, "notice.email", {"notification_id": str(n)}, key=f"email:{n}"
             )
+    else:
+        await outbound.queue(
+            db,
+            school_id,
+            (m for _, m in created),
+            kind=kind,
+            channels=channels,
+            key=key,
+            link=link,
+        )
     return len(created)
 
 
@@ -116,19 +162,25 @@ async def notify(
 async def _email(db: AsyncSession, school_id: uuid.UUID, payload: dict[str, Any]) -> None:
     row = (
         await db.execute(
-            select(Notification, User.email)
+            select(Notification, Membership.role, User, ContactPreference)
             .join(Membership, Membership.id == Notification.membership_id)
             .join(User, User.id == Membership.user_id)
+            .outerjoin(
+                ContactPreference,
+                (ContactPreference.membership_id == Membership.id)
+                & (ContactPreference.channel == "email"),
+            )
             .where(Notification.id == uuid.UUID(payload["notification_id"]))
         )
     ).first()
     if row is None:
         return
-    n, address = row
-    if not address:
+    n, role, user, pref = row
+    # Only to an address its owner confirmed, and not against their wish.
+    if outbound.permission("email", role, user, pref, guardian=False) or not user.email:
         return
     link = f"{get_settings().web_app_url}{n.link or '/app'}"
-    if not await send_email(address, n.title, f"{n.body}\n\n{link}"):
+    if not await send_email(user.email, n.title, f"{n.body}\n\n{link}"):
         raise RuntimeError("email provider unavailable")
 
 
@@ -399,4 +451,40 @@ async def _report_cards(db: AsyncSession, school_id: uuid.UUID, payload: dict[st
         body=f"{run.title} can be viewed and downloaded.",
         link="/app/results",
         key=f"report_cards:{run.id}",
+    )
+
+
+# ---- leave -------------------------------------------------------------------------------------
+
+
+async def leave_decided(db: AsyncSession, lr: LeaveRequest) -> None:
+    await enqueue(
+        db, lr.school_id, "leave.decided", {"leave_id": str(lr.id)}, key=f"leave.decided:{lr.id}"
+    )
+
+
+@handler("leave.decided")
+async def _leave_decided(db: AsyncSession, school_id: uuid.UUID, payload: dict[str, Any]) -> None:
+    """Only the person who asked; for a child, only while they are still a verified guardian."""
+    lr = await db.get(LeaveRequest, uuid.UUID(payload["leave_id"]))
+    if lr is None or lr.status not in ("approved", "rejected"):
+        return
+    asked = await db.execute(
+        select(Membership.id, Membership.role).where(
+            Membership.user_id == lr.requested_by_user_id, Membership.status == "active"
+        )
+    )
+    members = {m for m, _ in asked.all()}
+    if lr.student_id:
+        members &= (await family_memberships(db, [lr.student_id]))[lr.student_id]
+    await notify(
+        db,
+        school_id,
+        members,
+        kind="leave",
+        title=f"Leave request {lr.status}",
+        body=f"From {lr.starts_on:%d %b} to {lr.ends_on:%d %b}.",
+        link="/app/leave",
+        key=f"leave.decided:{lr.id}",
+        channels=(),
     )

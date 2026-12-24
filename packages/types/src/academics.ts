@@ -405,6 +405,7 @@ export interface JobsHealth {
   waiting: number;
   scheduled: number;
   failed: number;
+  worker_seen_at: string | null;
   overdue_minutes: number;
   problems: JobOut[];
 }

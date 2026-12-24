@@ -23,7 +23,11 @@ function InviteForm({ onInvited }: { onInvited: (r: InviteResult) => void }) {
   const { can } = useSession();
   const roles = [
     ...(can("school.staff.manage")
-      ? [{ value: "teacher", label: "Teacher" } as const, { value: "school_admin", label: "Administrator" } as const]
+      ? [
+          { value: "teacher", label: "Teacher" } as const,
+          { value: "accountant", label: "Accountant (fees only)" } as const,
+          { value: "school_admin", label: "Administrator" } as const,
+        ]
       : []),
     ...(can("school.guardians.manage") ? [{ value: "parent", label: "Parent" } as const] : []),
   ];
@@ -167,7 +171,7 @@ function MemberRow({ m, onChanged, onHandover }: { m: Member; onChanged: () => v
               Resend invitation
             </Button>
           ) : null}
-          {m.status === "active" && (m.role === "teacher" || m.role === "student") ? (
+          {m.status === "active" && (m.role === "teacher" || m.role === "accountant" || m.role === "student") ? (
             <Button
               size="sm"
               variant="secondary"
@@ -254,6 +258,7 @@ function People() {
                 { value: "all", label: "All" },
                 { value: "school_admin", label: "Admins" },
                 { value: "teacher", label: "Teachers" },
+                { value: "accountant", label: "Accountants" },
                 { value: "parent", label: "Parents" },
                 { value: "student", label: "Students" },
               ]}

@@ -1,6 +1,6 @@
 "use client";
 
-import type { JobsHealth } from "@schoolos/types";
+import type { JobsHealth, NotificationOut } from "@schoolos/types";
 import { Badge, Button, Callout, Card, CardContent, CardHeader, CardTitle, EmptyState } from "@schoolos/ui";
 import { Bell } from "lucide-react";
 import Link from "next/link";
@@ -16,7 +16,10 @@ import { useAsync } from "@/lib/use-async";
 
 export default function NoticesPage() {
   const { can } = useSession();
-  const { data, error, loading, reload } = useAsync(() => api.notices.list({ limit: 100 }), []);
+  const { data, error, loading, reload } = useAsync(() => api.notices.list({ limit: 50 }), []);
+  const [older, setOlder] = useState<NotificationOut[]>([]);
+  const [ended, setEnded] = useState(false);
+  const items = data ? [...data.items, ...older] : [];
   const { busy, error: failed, run } = useAction();
   const changed = () => {
     announceRead();
@@ -25,8 +28,8 @@ export default function NoticesPage() {
   return (
     <RequirePermission permission="notices.read">
       <PageHeader
-        title="Notices"
-        description="Assignments, exam timetables, results and report cards. Notices are kept for 180 days."
+        title="Notifications"
+        description="Everything new for you in one place. Kept for 180 days. Choose emails and messages under Account & security."
         actions={
           data?.unread ? (
             <Button variant="secondary" loading={busy === "all"} onClick={() => void run("all", () => api.notices.readAll().then(changed))}>
@@ -43,7 +46,7 @@ export default function NoticesPage() {
           <EmptyState icon={<Bell />} title="No notices" description="You'll be told here when something new is published." />
         ) : null}
         <ul className="grid gap-2">
-          {data?.items.map((n) => (
+          {items.map((n) => (
             <li key={n.id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border bg-surface p-4">
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 font-semibold">
@@ -84,6 +87,23 @@ export default function NoticesPage() {
             </li>
           ))}
         </ul>
+        {data && items.length >= 50 && !ended ? (
+          <Button
+            variant="secondary"
+            className="justify-self-center"
+            loading={busy === "older"}
+            onClick={() =>
+              void run("older", () =>
+                api.notices.list({ limit: 50, before: items[items.length - 1]?.created_at }).then((more) => {
+                  setOlder([...older, ...more.items]);
+                  setEnded(more.items.length < 50);
+                }),
+              )
+            }
+          >
+            Show older
+          </Button>
+        ) : null}
         {can("school.settings.manage") ? <Delivery /> : null}
       </div>
     </RequirePermission>
@@ -115,6 +135,11 @@ function Delivery() {
             {h.scheduled ? ` ${h.scheduled} scheduled for later.` : ""}
           </p>
         )}
+        <p className="text-muted-foreground">
+          {h.worker_seen_at
+            ? `The background worker was last active ${formatDateTime(h.worker_seen_at)}.`
+            : "The background worker hasn't been seen yet."}
+        </p>
         {h.failed ? <p className="font-medium text-danger">{h.failed} could not be sent after several tries.</p> : null}
         <ActionError error={error} />
         <ul className="grid gap-2">

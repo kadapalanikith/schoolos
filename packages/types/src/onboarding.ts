@@ -213,7 +213,7 @@ export interface Member {
 }
 
 export interface MemberInvite {
-  role: "school_admin" | "teacher" | "parent";
+  role: "school_admin" | "accountant" | "teacher" | "parent";
   full_name: string;
   email?: string | null;
   phone?: string | null;

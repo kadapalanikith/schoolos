@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 const SAMPLE_USER: Record<Role, string> = {
   platform_super_admin: "Platform Admin",
   school_admin: "School Admin",
+  accountant: "Accountant",
   teacher: "Class Teacher",
   student: "Student",
   parent: "Parent",

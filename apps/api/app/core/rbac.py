@@ -11,18 +11,21 @@ from enum import StrEnum
 class Role(StrEnum):
     PLATFORM_SUPER_ADMIN = "platform_super_admin"
     SCHOOL_ADMIN = "school_admin"
+    ACCOUNTANT = "accountant"
     TEACHER = "teacher"
     STUDENT = "student"
     PARENT = "parent"
 
 
 PLATFORM_ROLES = frozenset({Role.PLATFORM_SUPER_ADMIN})
-SCHOOL_ROLES = frozenset({Role.SCHOOL_ADMIN, Role.TEACHER, Role.STUDENT, Role.PARENT})
+SCHOOL_ROLES = frozenset(
+    {Role.SCHOOL_ADMIN, Role.ACCOUNTANT, Role.TEACHER, Role.STUDENT, Role.PARENT}
+)
 # Roles that must use TOTP multi-factor authentication.
-MFA_REQUIRED_ROLES = frozenset({Role.PLATFORM_SUPER_ADMIN, Role.SCHOOL_ADMIN})
+MFA_REQUIRED_ROLES = frozenset({Role.PLATFORM_SUPER_ADMIN, Role.SCHOOL_ADMIN, Role.ACCOUNTANT})
 # Roles that sign in with a password (parents use phone OTP).
 PASSWORD_ROLES = frozenset(
-    {Role.PLATFORM_SUPER_ADMIN, Role.SCHOOL_ADMIN, Role.TEACHER, Role.STUDENT}
+    {Role.PLATFORM_SUPER_ADMIN, Role.SCHOOL_ADMIN, Role.ACCOUNTANT, Role.TEACHER, Role.STUDENT}
 )
 
 PERMISSIONS: tuple[str, ...] = (
@@ -63,9 +66,20 @@ PERMISSIONS: tuple[str, ...] = (
     "marks.read.self",
     "marks.read.linked_children",
     "fees.manage",
+    "fees.record_payments",
+    "fees.approve",
+    "fees.reports.read",
+    "fees.gateway.manage",
+    "fees.read.self",
     "fees.read.linked_children",
+    "fees.pay.linked_children",
     "notices.publish",
+    "notices.manage",
     "notices.read",
+    "messages.oversee",
+    "messages.assigned_classes",
+    "messages.linked_children",
+    "communication.manage",
 )
 
 ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
@@ -91,7 +105,24 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "exams.manage",
             "marks.publish",
             "fees.manage",
+            "fees.record_payments",
+            "fees.approve",
+            "fees.reports.read",
+            "fees.gateway.manage",
             "notices.publish",
+            "notices.manage",
+            "notices.read",
+            "messages.oversee",
+            "communication.manage",
+        }
+    ),
+    # Prepares and records; approving concessions, credits and refunds stays with the admin.
+    Role.ACCOUNTANT: frozenset(
+        {
+            "fees.manage",
+            "fees.record_payments",
+            "fees.reports.read",
+            "calendar.read",
             "notices.read",
         }
     ),
@@ -109,6 +140,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "marks.enter",
             "notices.publish",
             "notices.read",
+            "messages.assigned_classes",
         }
     ),
     Role.STUDENT: frozenset(
@@ -119,6 +151,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "calendar.read",
             "assignments.submit",
             "marks.read.self",
+            "fees.read.self",
             "notices.read",
         }
     ),
@@ -132,7 +165,9 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "assignments.read.linked_children",
             "marks.read.linked_children",
             "fees.read.linked_children",
+            "fees.pay.linked_children",
             "notices.read",
+            "messages.linked_children",
         }
     ),
 }
@@ -140,7 +175,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
 # Which roles a holder of a permission may grant through invitations / role assignment.
 # School admins can never grant platform roles (they are not in this table at all).
 INVITABLE_ROLES_BY_PERMISSION: dict[str, frozenset[Role]] = {
-    "school.staff.manage": frozenset({Role.SCHOOL_ADMIN, Role.TEACHER}),
+    "school.staff.manage": frozenset({Role.SCHOOL_ADMIN, Role.ACCOUNTANT, Role.TEACHER}),
     "school.students.manage": frozenset({Role.STUDENT}),
     "school.guardians.manage": frozenset({Role.PARENT}),
 }

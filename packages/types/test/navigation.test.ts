@@ -47,7 +47,8 @@ test("mobile tabs per role fit the budget and keep Account", () => {
   assert.deepEqual(tabs("teacher"), ["home", "attendance", "timetable", "assignments", "account"]);
   assert.deepEqual(tabs("student"), ["home", "attendance", "timetable", "assignments", "account"]);
   assert.deepEqual(tabs("parent"), ["home", "attendance", "assignments", "children", "account"]);
-  assert.deepEqual(tabs("school_admin"), ["home", "attendance", "people", "account"]);
+  assert.deepEqual(tabs("school_admin"), ["home", "attendance", "fees", "people", "account"]);
+  assert.deepEqual(tabs("accountant"), ["home", "fees", "account"]);
 });
 
 test("M2 school management pages are admin-only; teachers get their own classes", () => {
@@ -59,4 +60,15 @@ test("M2 school management pages are admin-only; teachers get their own classes"
   assert.ok(!parent.includes("reports") && parent.includes("leave") && parent.includes("timetable"));
   const student = ids(ROLE_PERMISSIONS.student);
   assert.ok(!student.includes("leave") && student.includes("calendar"));
+});
+
+test("M4: the accountant gets finance only; teachers get no fees", () => {
+  const ids = (role: keyof typeof ROLE_PERMISSIONS) => workspaceNavigation(ROLE_PERMISSIONS[role]).flatMap((g) => g.items.map((i) => i.id));
+  assert.deepEqual(ids("accountant"), ["home", "calendar", "fees", "announcements", "notices", "account"]);
+  assert.ok(!ids("teacher").includes("fees") && ids("teacher").includes("messages"));
+  assert.ok(ids("parent").includes("fees") && ids("parent").includes("messages"));
+  assert.ok(!ids("student").includes("messages") && !ids("student").includes("communication"));
+  for (const p of ["fees.approve", "fees.gateway.manage"] as const) {
+    for (const role of ROLES) assert.equal(roleCan(role, p), role === "school_admin", `${role} ${p}`);
+  }
 });

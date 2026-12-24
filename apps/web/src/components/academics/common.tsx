@@ -256,7 +256,6 @@ export function ForChild({ children }: { children: (child: Child) => React.React
 
 export function Table({ head, children, caption }: { head: React.ReactNode[]; children: React.ReactNode; caption: string }) {
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must be reachable by keyboard
     <div className="overflow-x-auto rounded-lg border border-border" tabIndex={0} role="region" aria-label={caption}>
       <table className="w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>

@@ -5,6 +5,7 @@ import { AsyncView } from "@/components/async-view";
 import { Button } from "@/components/button";
 import { ListCard } from "@/components/list-card";
 import { Notice } from "@/components/notice";
+import { ContactPreferences } from "@/components/preferences";
 import { Screen } from "@/components/screen";
 import { Text } from "@/components/text";
 import { api } from "@/lib/api";
@@ -27,6 +28,7 @@ export default function Account() {
       <Text muted>
         {session.user.full_name} · {session.user.email_masked ?? session.user.phone_masked}
       </Text>
+      {session.permissions.includes("notices.read") ? <ContactPreferences /> : null}
       <Text variant="heading" accessibilityRole="header">
         Signed-in devices
       </Text>

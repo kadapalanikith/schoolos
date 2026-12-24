@@ -7,9 +7,9 @@ Five phases. Each is a coherent, independently verifiable milestone with its own
 | **P0** | Product foundation, research, branding, UX system, repository, marketing website foundation | **Complete, approved 2026-12-14** |
 | **P1** | Authentication, multi-tenancy, school onboarding, authorization, user management | **Complete, merged to `main` (PR #1, `8baee5f`)** |
 | **P2 / M2** | Students, teachers, parents, attendance (manual + QR), academic years, classes, subjects, timetable, leave, dashboards, reports | **Complete, merged to `main` (PR #2, `39a5df8`)**; readiness audit merged in PR #3 (`4db8369`) |
-| **P3 / M3** | Assignments, examinations, marks, grading, report cards, academic analytics, notices, background worker | **Complete on `feat/m3-academic-experience`, not merged** ([report](./PHASE_M3_COMPLETION_REPORT.md)) |
-| **Next** | Fees, announcements, push, languages and the carry-overs below | Planned, not started; to be ordered by the project owner |
-| **P4** | Analytics, reports, security hardening, E2E testing, deployment, production readiness | Planned |
+| **P3 / M3** | Assignments, examinations, marks, grading, report cards, academic analytics, notices, background worker | **Complete, merged to `main` (PR #7, `5fd9a02`)** ([report](./PHASE_M3_COMPLETION_REPORT.md)) |
+| **M4** | Finance & Communication OS: configurable fees, invoices, immutable ledger, payments, gateway abstraction, receipts, reconciliation, announcements, parent–school messaging, SMS/WhatsApp/Email adapters, scheduled reminders | **Complete on `feat/m4-finance-communications`, not merged** ([report](./PHASE_M4_COMPLETION_REPORT.md)) |
+| **Next / P4** | Languages (Telugu i18n), mobile device runs, live provider sign-off, malware scanning, object storage, infrastructure & production readiness | Planned |
 
 ## P1: Accounts and schools
 

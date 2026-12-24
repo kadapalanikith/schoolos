@@ -39,6 +39,12 @@ export default tseslint.config(
   {
     files: ["apps/web/**/*.tsx", "apps/marketing/**/*.tsx", "packages/ui/**/*.tsx"],
     ...jsxA11y.flatConfigs.recommended,
+    rules: {
+      ...jsxA11y.flatConfigs.recommended.rules,
+      // A checkbox label with a title and a hint is nested deeper than the default of 2.
+      "jsx-a11y/label-has-associated-control": ["error", { depth: 5 }],
+      "jsx-a11y/no-noninteractive-tabindex": ["error", { roles: ["region"], tags: [], allowExpressionValues: true }],
+    },
   },
   {
     files: ["apps/web/**", "apps/marketing/**"],

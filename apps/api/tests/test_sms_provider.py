@@ -156,6 +156,8 @@ def test_production_refuses_development_sms_and_weak_secrets() -> None:
         "migration_database_url": "postgresql+asyncpg://owner:strong@db:5432/schoolos?ssl=require",
         "secret_key": SecretStr("x" * 48),
         "email_provider": "disabled",
+        "whatsapp_provider": "disabled",
+        "public_api_url": "https://api.example.org",
         "redis_url": "rediss://:pw@cache:6379/0",
         "web_app_url": "https://app.example.org",
     }
@@ -201,6 +203,8 @@ def test_dev_outbox_routes_absent_in_production(monkeypatch) -> None:  # type: i
     monkeypatch.setenv("SCHOOLOS_MSG91_AUTH_KEY", "k")
     monkeypatch.setenv("SCHOOLOS_MSG91_TEMPLATES", '{"parent_login_otp": "t"}')
     monkeypatch.setenv("SCHOOLOS_EMAIL_PROVIDER", "disabled")
+    monkeypatch.setenv("SCHOOLOS_WHATSAPP_PROVIDER", "disabled")
+    monkeypatch.setenv("SCHOOLOS_PUBLIC_API_URL", "https://api.example.org")
     monkeypatch.setenv("SCHOOLOS_CORS_ORIGINS", "[]")
     monkeypatch.setenv("SCHOOLOS_REDIS_URL", "rediss://:pw@cache:6379/0")
     monkeypatch.setenv("SCHOOLOS_WEB_APP_URL", "https://app.example.org")

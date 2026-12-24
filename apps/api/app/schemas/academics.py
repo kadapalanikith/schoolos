@@ -1056,5 +1056,6 @@ class JobsHealth(BaseModel):
     waiting: int
     scheduled: int
     failed: int
+    worker_seen_at: datetime | None  # when a worker last looked for work
     overdue_minutes: int  # how long the oldest due job has waited; above 5 the worker is down
     problems: list[JobOut]

@@ -25,7 +25,7 @@ from app.db.base import Base, IdMixin, InsertOnlyIdMixin, TenantScopedMixin, Tim
 
 USER_STATUSES = ("invited", "active", "suspended")
 MEMBERSHIP_STATUSES = ("invited", "active", "suspended", "revoked")
-SCHOOL_ROLE_VALUES = ("school_admin", "teacher", "student", "parent")
+SCHOOL_ROLE_VALUES = ("school_admin", "accountant", "teacher", "student", "parent")
 GUARDIAN_STATUSES = ("pending", "verified", "revoked")
 RELATIONSHIPS = ("mother", "father", "guardian", "grandparent", "other")
 

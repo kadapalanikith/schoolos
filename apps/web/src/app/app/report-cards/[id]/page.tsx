@@ -118,7 +118,7 @@ function ReportCard({ c }: { c: ReportCardOut }) {
             </div>
           ))}
       </dl>
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must be reachable by keyboard */}
+      {}
       <div className="overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label="Marks">
         <table className="w-full border-collapse text-sm print:text-[11px]">
           <thead>

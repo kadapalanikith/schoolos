@@ -2,6 +2,69 @@
 
 **Rule:** a check is reported as passing only if it actually ran and passed in the stated session. Mocked or simulated components are labelled as such.
 
+# M4 (finance and communication) {#m4}
+
+**Date:** 2026-12-24 · **Branch:** `feat/m4-finance-communications` (from `main` at `5fd9a02`) · **Migration head:** `0007` · **Machine:** Windows 11, Node 24.18, pnpm 11.22, Python 3.14, PostgreSQL 17, Redis 7 · synthetic records only
+
+| Check | Result |
+|---|---|
+| Full API suite against real PostgreSQL + Redis, as runtime role `schoolos_app` (`NOBYPASSRLS`) | ✅ **423 passed, 0 failed, 0 skipped** (84 new M4 tests + 339 P1/M2/M3 regression tests) |
+| ruff (`ruff check .`), mypy strict (`mypy app` — 115 source files) | ✅ 0 issues |
+| ESLint (`--max-warnings=0`), Prettier (`--check .`), TypeScript (`pnpm typecheck` across 9 workspaces) | ✅ 0 warnings, 0 errors |
+| JS unit tests (`pnpm test`) | ✅ **92 passed** (tokens 39, types 26, brand 17, api-client 10) |
+| Web and marketing production builds (`pnpm build`, Next.js 16.5.1 Turbopack) | ✅ 91 web routes + 13 marketing routes built |
+| Mobile Android & iOS Hermes bundles (`expo export --platform android --platform ios`) | ✅ Android (3,620 modules, 5.8 MB) & iOS (3,625 modules, 5.8 MB) built · **not run on a device or emulator** |
+| **M4 browser E2E** (`tests/e2e/m4-flow.mjs`, production web build + live FastAPI, Chrome) | ✅ **25/25 steps passed** (0 uncaught page errors; 14 synthetic accounts retired automatically) |
+| Accessibility scan (axe WCAG 2.0/2.1/2.2 A & AA) across all M4 screens & roles, light and dark | ✅ 0 serious or critical violations |
+| Small-screen responsive layout check (`360 px` width) across all M4 screens & roles | ✅ 0 sideways scroll |
+| Development database upgrade `0006 → 0007` | ✅ Verified pre-M4 `pg_dump -Fc` backup taken first (7.38 MB); existing 4,890 synthetic local accounts preserved unmodified |
+
+### M4 API test files (84 tests)
+
+| File | Covers |
+|---|---|
+| `test_m4_billing.py` | Finance settings, fee heads, versioned fee plans, admin-only activation, bulk & single assignments, concession approval & revocation (including `second_approver` four-eyes), integer minor-unit fee calculation & tax, single/bulk invoice generation & idempotency |
+| `test_m4_ledger.py` | Append-only ledger & derived balance invariants, partial & multi-invoice allocations, over-allocation prevention, cheque pending/cleared/bounced lifecycle, credit notes, refunds & reversal entries, reproducible PDF receipts/invoices/statements, daily close reconciliation, formula-safe CSV reports |
+| `test_m4_gateway.py` | Built-in Simulator & Razorpay Payment Links adapter (mocked HTTP), hosted checkout creation, raw-body HMAC-SHA256 webhook verification, forged/replayed/duplicate webhook rejection, declined payment non-crediting, lost-webhook reconciliation polling, idempotent refunds, `SCHOOLOS_PAYMENTS_LIVE_ENABLED=false` guard |
+| `test_m4_communication.py` | Announcement targeting, scheduling, immutability, attachments, read/acknowledgement tracking; controlled parent–school conversations (teacher-section boundary, admin escalation/closure, students blocked `403`); in-app notification center, contact preferences, scheduled reminder rules & idempotent worker execution |
+| `test_m4_isolation.py` | `FORCE ROW LEVEL SECURITY` on all 32 M4 tables under `schoolos_app`, cross-school `404` isolation on invoices/payments/receipts/statements/announcements/conversations/files, unauthorized role refusals (`accountant` cannot approve/activate, `teacher` blocked from finance, `student` blocked from messaging, `parent` restricted to verified children) |
+| `test_m4_providers.py` | Amazon SES v2 SigV4 + SNS X.509 bounce/delivery verification (mocked), Meta WhatsApp Cloud API approved-template & `X-Hub-Signature-256` verification (mocked), dev-mode zero-real-send guarantee |
+
+### M4 E2E acceptance flows (`tests/e2e/m4-flow.mjs`, 25/25 passed)
+
+1. All 6 roles sign in (admin MFA, accountant MFA, teacher, outsider teacher, student, parent OTP).
+2. Admin configures school fee rules (partial online, two-person approval, cheque, categories) and connects the payment simulator.
+3. Accountant defines fee heads and drafts a two-installment plan; accountant is refused activation (`403`); admin activates.
+4. Accountant assigns the plan to the whole class.
+5. Accountant requests a sibling concession; accountant cannot approve; admin approves.
+6. Accountant previews and issues Term 1 invoices; re-running bills nobody twice.
+7. Concession appears on the invoice; parent opens linked child's invoice only.
+8. Parent initiates partial online payment; browser return is NOT treated as confirmation.
+9. Provider's signed webhook confirms payment; ledger updates once; receipt generated.
+10. Repeated, replayed, and forged webhooks change nothing.
+11. Declined payment credits nothing; lost-webhook payment recovered via provider reconciliation.
+12. Accountant records cash and cheque; cheque counts only after bank clearance.
+13. Refund requires administrator approval and creates a new ledger entry without altering the original payment.
+14. Admin completes daily close matching payments less refunds and downloads all reports.
+15. Admin creates section-targeted parent announcement with PDF attachment and publishes.
+16. Announcement reaches only the chosen audience.
+17. Parent reads and acknowledges; admin sees acknowledgement reach.
+18. Parent messages child's teacher, teacher replies; outsider teacher and students blocked.
+19. Admin enables SMS and a 3-day pre-due fee reminder rule.
+20. Worker sends reminder once, records delivery state, and leaves all balances untouched.
+21. Teachers, students, and parents cannot access office finance operations.
+22. School B's admin and accountant cannot reach any School A financial or communication record (`404`; signed-out PDF `401`).
+23. WCAG 2.0/2.1/2.2 A/AA axe scan across all M4 screens of all roles (light & dark): 0 serious/critical violations.
+24. 360 px responsive check across all M4 screens: 0 sideways scroll.
+25. 0 uncaught page errors across all browser contexts.
+
+Screenshots: `docs/assets/screenshots/m4/` (25 images).
+
+**Not verified in M4 (stated plainly):**
+- Mobile app not executed on a physical device or emulator (typechecked + Android/iOS bundles exported only).
+- Razorpay, MSG91, Meta WhatsApp Cloud API, and Amazon SES v2 were verified only against development outboxes and mocked HTTP transports — not live vendor accounts.
+- Load testing at multi-thousand-student scale, manual screen-reader audit, and independent penetration testing remain P4 work.
+
 # M3 (academic experience) {#m3}
 
 **Date:** 2026-12-16 · **Branch:** `feat/m3-academic-experience` · **Migration head:** `0006` · **Machine:** Windows 11, PostgreSQL 17, Redis 7 · invented records only

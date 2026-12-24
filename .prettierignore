@@ -8,3 +8,6 @@ pnpm-lock.yaml
 packages/tokens/css/tokens.css
 **/*.md
 packages/types/src/operations.ts
+packages/types/src/academics.ts
+packages/types/src/finance.ts
+packages/types/src/communication.ts

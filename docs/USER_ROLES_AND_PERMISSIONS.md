@@ -26,11 +26,12 @@ TeachingAssignment (teacher membership × section × subject × academic_year)
 
 | Role | Scope | Summary |
 |---|---|---|
-| Platform Admin | Platform | Review and approve schools, manage school lifecycle, read platform audit log |
-| School Admin | One school | Configure the school, manage people and structure, oversee all operations |
-| Teacher | Assigned sections and subjects | Mark attendance, enter marks, publish notices to own classes |
-| Student | Self | Read own timetable, attendance, results, notices |
-| Parent | Linked children | Read linked children's attendance, results, fees, notices |
+| Platform Admin | Platform | Review and approve schools, manage school lifecycle, read platform audit log (MFA required) |
+| School Admin | One school | Configure the school, manage people and structure, approve finance actions, oversee operations & communication (MFA required) |
+| Accountant | One school (finance only) | Draft fee plans, issue invoices, request concessions/credits/refunds, record offline payments, run finance reports (MFA required; cannot approve concessions/refunds or activate plans) |
+| Teacher | Assigned sections and subjects | Mark attendance, enter marks, publish class notices, message verified guardians of assigned sections (no access to school finance) |
+| Student | Self | Read own timetable, attendance, results, notices, and permitted fee summary if enabled by school (no direct messaging) |
+| Parent | Linked children | Read linked children's attendance, results, fees, invoices, receipts; make online payments; view announcements; message school/teachers for verified children |
 
 ## 3. Permission matrix
 
@@ -131,6 +132,29 @@ Endpoints are in [API_M3.md](./API_M3.md).
 | Grades, pass rules, report card design | ✅ | 🔸 view grades | — | — |
 | Analytics | ✅ school | 🔸 own subjects; own class | 🔸 own progress | 🔸 child's progress |
 | Background jobs | ✅ | — | — | — |
+
+### M4 permission matrix {#m4-permission-matrix}
+
+Migration `0007` adds the `accountant` role (MFA required) and granular finance & communication permissions (`fees.manage`, `fees.record_payments`, `fees.approve`, `fees.reports.read`, `fees.gateway.manage`, `fees.read.self`, `fees.read.linked_children`, `fees.pay.linked_children`, `notices.manage`, `messages.oversee`, `messages.assigned_classes`, `messages.linked_children`, `communication.manage`).
+
+| Action | School Admin | Accountant | Teacher | Student | Parent |
+|---|---|---|---|---|---|
+| Finance settings & payment gateway config | ✅ | — | — | — | — |
+| Create/archive fee heads & draft fee plans | ✅ | ✅ | — | — | — |
+| Activate fee plans | ✅ | — (`403`) | — | — | — |
+| Assign fee plans, preview & issue invoices | ✅ | ✅ | — | — | — |
+| Request concessions, credit notes & refunds | ✅ | ✅ | — | — | — |
+| Approve/reject concessions, credits & refunds | ✅ (2nd person if enabled) | — (`403`) | — | — | — |
+| Record manual payments & clear/bounce cheques | ✅ | ✅ | — | — | — |
+| Daily close reconciliation & finance reports/CSV | ✅ | ✅ | — | — | — |
+| View student ledger, invoices, receipts & PDFs | ✅ any | ✅ any | — (`403`) | 🔸 own summary only if school enables `students_see_fees` | 🔸 verified children only |
+| Initiate online gateway payment | — | — | — | — | 🔸 verified children only |
+| Manage school-wide announcements & archive | ✅ | — | — | — | — |
+| Publish class-level announcements | ✅ | — | 🔸 assigned sections only | — | — |
+| Read & acknowledge targeted announcements | ✅ | ✅ | ✅ targeted | 🔸 targeted | 🔸 targeted |
+| Parent–school conversations | ✅ oversee / escalate / close | — | 🔸 verified guardians of assigned sections only | — (`403`, no child–adult DMs) | 🔸 own verified children only |
+| Communication channels, reminders, worker & delivery logs | ✅ | — | — | — | — |
+| Manage own contact/opt-in preferences | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## 4. Enforcement layers (P1)
 

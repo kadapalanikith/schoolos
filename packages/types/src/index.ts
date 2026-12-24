@@ -5,3 +5,6 @@ export * from "./onboarding";
 export * from "./roles";
 export * from "./academics";
 export * from "./operations";
+export * from "./finance";
+export * from "./communication";
+export * from "./money";

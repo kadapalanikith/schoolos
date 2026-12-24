@@ -28,7 +28,7 @@ from app.models import (
     User,
 )
 from app.schemas.ops import LeaveCreate, LeaveDecision, LeaveOut
-from app.services import ops
+from app.services import notices, ops
 from app.services.audit import record_tenant
 
 router = APIRouter(prefix="/leave", tags=["leave"])
@@ -385,6 +385,7 @@ async def decide_leave(
             entity_id=lr.id,
             metadata={"kind": lr.subject_kind, "records_excused": excused},
         )
+        await notices.leave_decided(db, lr)
         return (await leave_outs(db, principal, [lr]))[0]
 
 
