@@ -21,7 +21,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@cb7149b6c7a08749576f400f39e8c3a32049e0f2 # v2.3.9
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -34,14 +34,14 @@ jobs:
       - name: Build API container image
         run: docker build -f infrastructure/docker/api.Dockerfile -t schoolos-api:ci apps/api
       - name: Trivy config scan (Dockerfile + Terraform + Compose)
-        uses: aquasecurity/trivy-action@b6643a29fcbd0f34b6155bc96550a8b489b5539e # 0.30.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: infrastructure/
           severity: HIGH,CRITICAL
           exit-code: "1"
       - name: Trivy container image scan (HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@b6643a29fcbd0f34b6155bc96550a8b489b5539e # 0.30.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: schoolos-api:ci
           severity: HIGH,CRITICAL
@@ -56,13 +56,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - name: Generate CycloneDX SBOM via Anchore Syft
-        uses: anchore/sbom-action@78fc58e266e87a38d4194b2137a3d4e9bcaf7ca1 # v0.18.0
+        uses: anchore/sbom-action@f325610c9f50a54015d37c8d16cb3b0e2c8f4de0 # v0.18.0
         with:
           path: .
           format: cyclonedx-json
-          output-file: schoolos-sbom.cdx.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+          output-file: schoolos-sbom.cyclonedx.json
+          upload-artifact: false
+      - name: Validate generated CycloneDX SBOM
+        run: |
+          test -s schoolos-sbom.cyclonedx.json
+          python3 -c 'import json; d=json.load(open("schoolos-sbom.cyclonedx.json")); assert d.get("bomFormat") == "CycloneDX" and len(d.get("components", [])) > 0, "Invalid or empty SBOM"; print("CycloneDX components:", len(d["components"]))'
+      - name: Upload CycloneDX SBOM artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: schoolos-sbom
-          path: schoolos-sbom.cdx.json
+          name: schoolos-sbom-cyclonedx
+          path: schoolos-sbom.cyclonedx.json
+          if-no-files-found: error
           retention-days: 30
