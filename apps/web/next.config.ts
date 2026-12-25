@@ -1,29 +1,13 @@
 import type { NextConfig } from "next";
 
-/** Baseline Content-Security-Policy (P1). Scripts and connections are same-origin only, so an
- * injected script can't load code from, or send data (e.g. an invitation token held in the
- * URL fragment) to, another origin. 'unsafe-inline' remains for Next.js's inline bootstrap
- * and the theme script; a nonce-based policy replaces it before production
- * (docs/TECHNICAL_DECISIONS.md, TD-032). */
-const isDev = process.env.NODE_ENV !== "production";
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  `connect-src 'self'${isDev ? " ws: wss:" : ""}`,
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  ...(isDev ? [] : ["upgrade-insecure-requests"]),
-].join("; ");
-
+/**
+ * Security headers applied to all web responses.
+ * Content-Security-Policy is generated per-request with a cryptographic nonce in
+ * `src/middleware.ts` (replacing the P1 static `'unsafe-inline'` script-src).
+ */
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: contentSecurityPolicy },
-  // Browsers ignore this over plain http, so it doesn't affect local development.
-  { key: "Strict-Transport-Security", value: "max-age=31536000" },
+  // Browsers ignore HSTS over plain http, so it doesn't affect local development.
+  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "DENY" },

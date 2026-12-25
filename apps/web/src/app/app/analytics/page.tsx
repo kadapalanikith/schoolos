@@ -6,6 +6,7 @@ import { ChartColumn } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Bars, Cell, Row, Table, num, pct } from "@/components/academics/common";
+import { InstitutionalIntelligencePanel } from "@/components/analytics/intelligence-panel";
 import { Select, Stat, formatDay } from "@/components/ops/common";
 import { PageHeader } from "@/components/workspace/page-header";
 import { LoadError, LoadingRows, RequirePermission } from "@/components/workspace/states";
@@ -28,6 +29,7 @@ export default function AnalyticsPage() {
         }
       />
       <div className="grid gap-8">
+        <InstitutionalIntelligencePanel />
         {can("marks.enter") ? <Workload /> : null}
         <Exams admin={admin} />
       </div>
