@@ -94,6 +94,13 @@ async def test_m5_secure_attachment_lifecycle_malware_and_isolation(app) -> None
     assert (await other.admin.get(f"/api/v1/attachments/{obj_id}")).status_code == 404
     assert (await other.admin.post(f"/api/v1/attachments/{obj_id}/download-url")).status_code == 404
 
+    # 3b. Same-school role authorization: student/parent cannot access admin-uploaded object
+    assert (await school.student.get(f"/api/v1/attachments/{obj_id}")).status_code == 403
+    assert (
+        await school.student.post(f"/api/v1/attachments/{obj_id}/download-url")
+    ).status_code == 403
+    assert (await school.parent.get(f"/api/v1/attachments/{obj_id}")).status_code == 403
+
     # 4. EICAR malware test signature -> quarantined/infected and NEVER downloadable
     eicar_b64 = base64.b64encode(EICAR_SIGNATURE).decode()
     bad = await ok(

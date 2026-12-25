@@ -4,10 +4,13 @@
 
 ## 1. Recovery Objectives & Honest Assessment
 
-| Objective | Pilot Target | Production Infrastructure Capability | Local Drill Measured |
+| Objective | Pilot Target | Cloud Design Capability (Not Yet Provisioned) | Local Drill Measured (Verified) |
 |---|---|---|---|
-| **RPO** | 15 minutes | **≤ 5 minutes** (RDS PostgreSQL automated backups + continuous WAL archiving to S3 for Point-in-Time Recovery) | N/A (local single dump) |
-| **RTO** | 4 hours | **~20–45 minutes** (RDS PITR / snapshot restore + ECS service cutover + post-restore verification) | **12.18 seconds** (10.35 MB DB) |
+| **RPO** | 15 minutes | **≤ 5 minutes** (RDS PostgreSQL automated backups + WAL archiving for PITR — **not externally verified yet**) | N/A (single logical dump; no WAL streaming locally) |
+| **RTO** | 4 hours | **~20–45 minutes** (RDS PITR / snapshot restore + ECS cutover — **not externally verified yet**) | **12.18 seconds** (10.35 MB DB restored into isolated local DB) |
+
+> [!NOTE]
+> Local restore testing proves backup encryption, SHA-256 integrity, schema/migration restoration, `FORCE RLS` preservation, and ledger consistency. Cloud RPO/RTO verification (RDS PITR, cross-AZ failover, S3 backup replication) remains a **Gate B external blocker** until AWS staging/production infrastructure is provisioned.
 
 ## 2. Backup Architecture
 

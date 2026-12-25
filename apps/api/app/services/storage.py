@@ -8,10 +8,12 @@ Supports:
 All object keys are strictly validated against path traversal and prefixed by `<school_id>/`.
 """
 
+import asyncio
 import hashlib
 import hmac
 import os
 import re
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,6 +27,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 
 _SAFE_KEY = re.compile(r"^[0-9a-f-]{36}/[0-9a-f-]{36}\.bin$")
+_LOCAL_HEALTH_OK_AT: dict[Path, float] = {}
 
 
 class StorageError(AppError):
@@ -78,6 +81,7 @@ class LocalEncryptedStorage:
         self.root = Path(root_dir).resolve()
         self.key_id = key_id
         self._aes = AESGCM(_derive_aes_key(secret, key_id))
+        self._last_health_ok_at: float = 0.0
 
     def _resolve_path(self, object_key: str) -> Path:
         validate_object_key(object_key)
@@ -86,18 +90,21 @@ class LocalEncryptedStorage:
             raise AppError("invalid_object_key", "Path traversal rejected.", 400)
         return target
 
+    def _write_sync(self, path: Path, payload: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        tmp.write_bytes(payload)
+        tmp.replace(path)
+
     async def put_object(
         self, school_id: uuid.UUID, object_id: uuid.UUID, data: bytes
     ) -> StoredMeta:
         key = make_object_key(school_id, object_id)
         path = self._resolve_path(key)
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
             nonce = os.urandom(12)
             ciphertext = self._aes.encrypt(nonce, data, key.encode("utf-8"))
-            tmp = path.with_suffix(".tmp")
-            tmp.write_bytes(nonce + ciphertext)
-            tmp.replace(path)
+            await asyncio.to_thread(self._write_sync, path, nonce + ciphertext)
         except OSError as exc:
             raise StorageError("Unable to store encrypted file.") from exc
         return StoredMeta(backend=self.backend_name, object_key=key, encryption_key_id=self.key_id)
@@ -105,7 +112,7 @@ class LocalEncryptedStorage:
     async def get_object(self, object_key: str) -> bytes:
         path = self._resolve_path(object_key)
         try:
-            raw = path.read_bytes()
+            raw = await asyncio.to_thread(path.read_bytes)
         except FileNotFoundError as exc:
             raise StorageError("Stored file payload is missing.") from exc
         except OSError as exc:
@@ -121,18 +128,28 @@ class LocalEncryptedStorage:
     async def delete_object(self, object_key: str) -> None:
         path = self._resolve_path(object_key)
         try:
-            if path.exists():
-                path.unlink()
+            await asyncio.to_thread(path.unlink, True)
         except OSError as exc:
             raise StorageError("Unable to delete stored file.") from exc
 
+    def _probe_sync(self) -> tuple[bool, str]:
+        self.root.mkdir(parents=True, exist_ok=True)
+        if not os.access(self.root, os.W_OK):
+            return False, "local_encrypted unwritable"
+        probe = self.root / f".healthcheck.{uuid.uuid4().hex}"
+        probe.write_bytes(b"ok")
+        probe.unlink(missing_ok=True)
+        return True, "local_encrypted writable"
+
     async def health_check(self) -> tuple[bool, str]:
-        try:
-            self.root.mkdir(parents=True, exist_ok=True)
-            probe = self.root / ".healthcheck"
-            probe.write_bytes(b"ok")
-            probe.unlink(missing_ok=True)
+        now = time.monotonic()
+        if now - _LOCAL_HEALTH_OK_AT.get(self.root, 0.0) < 5.0:
             return True, "local_encrypted writable"
+        try:
+            ok, detail = await asyncio.to_thread(self._probe_sync)
+            if ok:
+                _LOCAL_HEALTH_OK_AT[self.root] = now
+            return ok, detail
         except OSError:
             return False, "local_encrypted unwritable"
 

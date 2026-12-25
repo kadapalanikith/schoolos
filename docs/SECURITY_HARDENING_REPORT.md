@@ -15,9 +15,10 @@
    - Migration `0008` enables `FORCE ROW LEVEL SECURITY` and `tenant_isolation` policies on all 4 new tables (`stored_objects`, `file_download_audits`, `guardian_consents`, `privacy_requests`), bringing the platform total to **91/91** tenant tables with `FORCE RLS` (verified post-restore on PostgreSQL 17).
    - `schoolos_app` confirmed `rolsuper = f, rolbypassrls = f`; `file_download_audits` granted `SELECT, INSERT` only (append-only).
    - Adversarial cross-tenant tests verify School B receives `404` on School A's stored objects, download URLs, and privacy requests, and zero cross-school data on intelligence endpoints.
+   - **Audit fix (same-school attachment authorization):** Added object-level role/ownership authorization in `apps/api/app/api/v1/attachments.py` so students and parents in the same school cannot view or download admin-uploaded `StoredObject` rows (`403` + `denied_permission` logged to `file_download_audits`), with regression coverage in `test_m5_security_storage_privacy.py`.
 4. **Automated Security Scanning & SBOM (Workstream B5):**
-   - Added `.github/workflows/security.yml`: Gitleaks secret scanning, Trivy IaC & container image scanning, and CycloneDX SBOM generation via Anchore Syft.
-   - Preserved CodeQL (`.github/workflows/codeql.yml`) and fail-closed dependency audit gate (`scripts/security/evaluate_dependency_audit.mjs`, 9/9 unit tests passing).
+   - Added `.github/workflows/security.yml`: Gitleaks secret scanning, Trivy IaC & container image scanning, and CycloneDX SBOM generation via Anchore Syft. Validated `ci.yml`, `codeql.yml`, and `security.yml` locally with `actionlint` (0 errors).
+   - Verified live `pnpm audit --json` + `pip-audit --format json` through `scripts/security/evaluate_dependency_audit.mjs`: passes on `2026-12-25` (`blocking=0, excepted=3, moderate_npm=9`) and **fails closed** on `2027-01-06` (`EXIT=1`, `blocking=1` for expired `CVE-2026-137940`).
 
 ## 2. Dependency Exception Audit (Workstream B6 — Verified 2026-12-25)
 

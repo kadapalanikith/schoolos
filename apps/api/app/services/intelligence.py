@@ -332,50 +332,69 @@ async def build_admin_intelligence(
         for m, vals in sorted(method_totals.items(), key=lambda x: -x[1][1])
     ]
 
-    pending_concessions = int(
-        (
-            await db.execute(
-                select(func.count(FeeConcession.id)).where(FeeConcession.status == "pending")
-            )
-        ).scalar_one()
-    )
-    pending_adjustments = int(
-        (
-            await db.execute(
-                select(func.count(FeeAdjustment.id)).where(FeeAdjustment.status == "pending")
-            )
-        ).scalar_one()
-    )
-    pending_refunds = int(
-        (
-            await db.execute(
-                select(func.count(FeeRefund.id)).where(
-                    FeeRefund.status.in_(("requested", "processing"))
+    # Consolidate 11 independent scalar counts into 1 RLS-scoped SQL round-trip
+    now_utc = datetime.now(UTC)
+    counts_row = (
+        await db.execute(
+            select(
+                select(func.count(FeeConcession.id))
+                .where(FeeConcession.status == "pending")
+                .scalar_subquery(),
+                select(func.count(FeeAdjustment.id))
+                .where(FeeAdjustment.status == "pending")
+                .scalar_subquery(),
+                select(func.count(FeeRefund.id))
+                .where(FeeRefund.status.in_(("requested", "processing")))
+                .scalar_subquery(),
+                select(func.count(Exam.id))
+                .where(Exam.status == "published", Exam.starts_on >= today)
+                .scalar_subquery(),
+                select(func.count(Assignment.id))
+                .where(Assignment.status == "published", Assignment.due_at >= now_utc)
+                .scalar_subquery(),
+                select(func.count(Announcement.id))
+                .where(
+                    Announcement.status == "published",
+                    func.date(Announcement.published_at).between(start, end),
                 )
-            )
-        ).scalar_one()
-    )
-
-    # Academics snapshot
-    upcoming_exams = int(
-        (
-            await db.execute(
-                select(func.count(Exam.id)).where(
-                    Exam.status == "published", Exam.starts_on >= today
+                .scalar_subquery(),
+                select(func.count(LeaveRequest.id))
+                .where(
+                    LeaveRequest.status == "pending",
+                    LeaveRequest.subject_kind == "student",
                 )
-            )
-        ).scalar_one()
-    )
-    active_assignments = int(
-        (
-            await db.execute(
-                select(func.count(Assignment.id)).where(
-                    Assignment.status == "published",
-                    Assignment.due_at >= datetime.now(UTC),
+                .scalar_subquery(),
+                select(func.count(LeaveRequest.id))
+                .where(
+                    LeaveRequest.status == "pending",
+                    LeaveRequest.subject_kind == "staff",
                 )
+                .scalar_subquery(),
+                select(func.count(GuardianLink.id))
+                .where(GuardianLink.status == "pending")
+                .scalar_subquery(),
+                select(func.count(AttendanceSession.section_id.distinct()))
+                .where(AttendanceSession.session_date == today)
+                .scalar_subquery(),
+                select(func.count(BackgroundJob.id))
+                .where(BackgroundJob.status == "failed")
+                .scalar_subquery(),
             )
-        ).scalar_one()
-    )
+        )
+    ).one()
+    (
+        pending_concessions,
+        pending_adjustments,
+        pending_refunds,
+        upcoming_exams,
+        active_assignments,
+        ann_pub,
+        pending_student_leave,
+        pending_staff_leave,
+        pending_guardian_links,
+        marked_today_cnt,
+        failed_jobs,
+    ) = (int(v) for v in counts_row)
 
     res_stmt = (
         select(ExamResult.percent, ExamResult.result)
@@ -396,17 +415,6 @@ async def build_admin_intelligence(
     decided = [r[1] for r in res_rows if r[1] in ("pass", "fail")]
     pub_pass_rate = _pct(sum(1 for r in decided if r == "pass"), len(decided))
 
-    # Announcements & acknowledgements
-    ann_pub = int(
-        (
-            await db.execute(
-                select(func.count(Announcement.id)).where(
-                    Announcement.status == "published",
-                    func.date(Announcement.published_at).between(start, end),
-                )
-            )
-        ).scalar_one()
-    )
     ack_total, ack_done = (
         await db.execute(
             select(
@@ -424,32 +432,6 @@ async def build_admin_intelligence(
     ).one()
     ack_rate = _pct(int(ack_done), int(ack_total))
 
-    # Outstanding tasks
-    pending_student_leave = int(
-        (
-            await db.execute(
-                select(func.count(LeaveRequest.id)).where(
-                    LeaveRequest.status == "pending", LeaveRequest.subject_kind == "student"
-                )
-            )
-        ).scalar_one()
-    )
-    pending_staff_leave = int(
-        (
-            await db.execute(
-                select(func.count(LeaveRequest.id)).where(
-                    LeaveRequest.status == "pending", LeaveRequest.subject_kind == "staff"
-                )
-            )
-        ).scalar_one()
-    )
-    pending_guardian_links = int(
-        (
-            await db.execute(
-                select(func.count(GuardianLink.id)).where(GuardianLink.status == "pending")
-            )
-        ).scalar_one()
-    )
     active_sections_cnt = (
         int(
             (
@@ -463,15 +445,6 @@ async def build_admin_intelligence(
         if year_id
         else 0
     )
-    marked_today_cnt = int(
-        (
-            await db.execute(
-                select(func.count(AttendanceSession.section_id.distinct())).where(
-                    AttendanceSession.session_date == today
-                )
-            )
-        ).scalar_one()
-    )
     recent_totals = await _day_totals(db, today - timedelta(days=30), today)
     recent_counts = await _counts(db, today - timedelta(days=30), today)
     open_rec_days = len(
@@ -480,13 +453,6 @@ async def build_admin_intelligence(
             for (on, m), (_, rec, back) in recent_totals.items()
             if (on, m) not in recent_counts or recent_counts[(on, m)].expected_minor != rec - back
         }
-    )
-    failed_jobs = int(
-        (
-            await db.execute(
-                select(func.count(BackgroundJob.id)).where(BackgroundJob.status == "failed")
-            )
-        ).scalar_one()
     )
 
     return AdminIntelligence(

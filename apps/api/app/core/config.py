@@ -39,7 +39,8 @@ class Settings(BaseSettings):
     redis_url: RedisDsn = Field(default=RedisDsn("redis://localhost:6389/0"))
 
     cors_origins: list[str] = Field(default_factory=list)
-    db_pool_size: int = 10
+    db_pool_size: int = 20
+    db_max_overflow: int = 20
     db_statement_timeout_ms: int = 15_000
 
     # --- Secrets -----------------------------------------------------------------------

@@ -90,6 +90,17 @@ async def upload_attachment(
         return _to_out(obj)
 
 
+_ATTACHMENT_STAFF_PERMS = frozenset(
+    {"school.settings.manage", "notices.manage", "assignments.read.school"}
+)
+
+
+def _can_access_object(principal: Principal, obj: StoredObject) -> bool:
+    return obj.uploaded_by_user_id == principal.user_id or bool(
+        _ATTACHMENT_STAFF_PERMS & principal.permissions
+    )
+
+
 @router.get("/{object_id}", response_model=AttachmentOut)
 async def get_attachment_meta(
     object_id: uuid.UUID,
@@ -99,6 +110,8 @@ async def get_attachment_meta(
         obj = await db.get(StoredObject, object_id)
         if obj is None or obj.deleted_at is not None:
             raise NotFoundError("Attachment not found.")
+        if not _can_access_object(principal, obj):
+            raise ForbiddenError("You do not have permission to access this attachment.")
         return _to_out(obj)
 
 
@@ -111,6 +124,9 @@ async def issue_download_url(
         obj = await db.get(StoredObject, object_id)
         if obj is None or obj.deleted_at is not None:
             raise NotFoundError("Attachment not found.")
+        if not _can_access_object(principal, obj):
+            await attachments.record_download_audit(db, principal, obj.id, "denied_permission")
+            raise ForbiddenError("You do not have permission to download this attachment.")
         if obj.scan_status == "infected":
             await attachments.record_download_audit(db, principal, obj.id, "denied_infected")
             raise AppError("file_quarantined", "This file failed security scanning.", 403)
@@ -147,6 +163,12 @@ async def download_attachment(
             if obj is not None:
                 await attachments.record_download_audit(db, principal, obj.id, "denied_expired")
             raise AppError("invalid_download_token", "Download link is invalid or expired.", 403)
+        obj = await db.get(StoredObject, object_id)
+        if obj is None or obj.deleted_at is not None:
+            raise NotFoundError("Attachment not found.")
+        if not _can_access_object(principal, obj):
+            await attachments.record_download_audit(db, principal, obj.id, "denied_permission")
+            raise ForbiddenError("You do not have permission to download this attachment.")
         obj, data = await attachments.fetch_clean_object(db, principal, object_id)
         safe_name = obj.original_name.replace('"', "")
         return Response(
