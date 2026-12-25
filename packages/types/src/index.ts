@@ -7,4 +7,5 @@ export * from "./academics";
 export * from "./operations";
 export * from "./finance";
 export * from "./communication";
+export * from "./intelligence";
 export * from "./money";

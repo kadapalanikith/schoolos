@@ -1,9 +1,25 @@
 # Implementation Status
 
-**Phase:** P0, P1 (PR #1), M2 (PR #2), the production-readiness audit (PR #3, `4db8369`), and M3 (PR #7, `5fd9a02`) are merged to `main`. **M4, Finance & Communication OS, is complete on `feat/m4-finance-communications` and not merged** ([report](./PHASE_M4_COMPLETION_REPORT.md)).
-**Branch:** `feat/m4-finance-communications` · **Verdict:** not safe for real student or financial data yet ([readiness report](./PHASE_M2_PRODUCTION_READINESS_REPORT.md) §9, [M4 security review](./finance/M4_SECURITY_REVIEW.md)) · **Migration head:** `0007`
+**Phase:** P0, P1 (PR #1), M2 (PR #2), the production-readiness audit (PR #3, `4db8369`), M3 (PR #7, `5fd9a02`), and M4 (merged to `main` at `c353f2e343ede9735f5b55f7314e98487db34bc9`) are merged to `main`. **M5, Intelligence, Security, Scalability & Production Readiness, is implemented on `feat/m5-intelligence-security-launch` and not yet merged** ([report](./M5_COMPLETION_REPORT.md)).
+**Branch:** `feat/m5-intelligence-security-launch` · **Verdict:** **NOT READY FOR REAL SCHOOL DATA** — Engineering complete, external/legal Gate B & pilot Gate C blockers remain ([Go/No-Go checklist](./PRODUCTION_GO_NO_GO_CHECKLIST.md)) · **Migration head:** `0008`
 
 Legend: ✅ Implemented **and tested** (automated test and/or E2E) · 🟡 Implemented, verification partial (e.g. built/typechecked, not run on a device) · 🧪 Mocked · ❔ Unverified · ⏭ Deferred (not built in this phase, with reason) · ⛔ Blocked / external dependency
+
+## M5 deliverables
+
+| Item | Status | Evidence |
+|---|---|---|
+| Institutional intelligence APIs (admin, academic, authoritative finance) + explainable operational insights + CSV/PDF reports | ✅ | `test_m5_intelligence.py`; web `/app/analytics` (`InstitutionalIntelligencePanel`) |
+| Nonce-based Content Security Policy (`apps/web/src/middleware.ts` + `layout.tsx`) | ✅ | `pnpm --filter @schoolos/web build` (91 routes); removes static `'unsafe-inline'` in production `script-src` |
+| Step-up re-authentication (`POST /api/v1/auth/reauthenticate`, `require_recent_auth`) & breached-password screening | ✅ | `test_m5_security_storage_privacy.py` (offline denylist + HIBP k-anonymity range check) |
+| Encrypted object storage (`LocalEncryptedStorage` AES-256-GCM + `S3ObjectStorage` SSE-KMS) & fail-closed malware scanning (`ClamAVScanner` + `SignatureScanner`), signed URLs & `file_download_audits` | ✅ / ⛔ | `test_m5_security_storage_privacy.py` (EICAR, executables, ClamAV fail-closed, cross-tenant `404`); production `clamd` + AWS S3 pending Gate B |
+| Structured observability (`X-Correlation-ID`, W3C `traceparent`, `/health/detailed`, Prometheus `/health/metrics`, 12 alert rules) | ✅ | `test_m5_security_storage_privacy.py`; `infrastructure/monitoring/alerts.yml` |
+| Automated encrypted PostgreSQL backup & isolated restore drill | ✅ | `scripts/ops/backup_and_restore_drill.ps1` verified (`12.18s` restore, 91/91 `FORCE RLS`, ledger intact) |
+| Performance profiling (`EXPLAIN ANALYZE`) & load testing (`run_load_and_profile.py`, `load_test.js`) | 🟡 | Local 50-VU benchmark (80 RPS, 0% errors, p50 improved `-38.3%`); 15-min 100-VU staging k6 test pending staging infra |
+| AWS `ap-south-1` Terraform IaC, security/SBOM CI (`security.yml`), cost model & deployment/incident runbooks | ✅ / ⛔ | `infrastructure/terraform/`, `.github/workflows/security.yml`, `docs/INFRASTRUCTURE_COST_ESTIMATE.md`; no paid resources provisioned |
+| DPDP Act 2023 / Rules 2025 technical capabilities (`guardian_consents`, `privacy_requests`, `/me/privacy-export`) & readiness report | ✅ / ⛔ | `test_m5_security_storage_privacy.py`; qualified legal counsel sign-off pending Gate B |
+| Mobile readiness (`expo-doctor`, Android/iOS Hermes bundles) | 🟡 ⛔ | `expo-doctor` 20/20, Android & iOS 5.8 MB bundles exported; physical device testing pending Gate B |
+| Pilot readiness runbook (Sri Balmiki High School, Kadiri — generic multi-tenant workflow) | ✅ / ⛔ | `docs/SCHOOL_PILOT_RUNBOOK.md`; real-data onboarding blocked until Gates A+B+C pass |
 
 ## M4 deliverables
 

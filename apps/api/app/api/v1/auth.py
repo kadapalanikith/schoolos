@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import cookies, credentials, otp, service
 from app.auth import mfa as mfa_state
+from app.auth.breached_passwords import reject_if_breached
 from app.auth.principal import Principal, get_principal, get_principal_optional
 from app.auth.sessions import (
     IssuedTokens,
@@ -57,6 +58,7 @@ from app.schemas.auth import (
     OtpRequest,
     OtpRequestAccepted,
     OtpVerify,
+    ReauthenticateRequest,
     RefreshRequest,
     SelectContext,
     SessionInfo,
@@ -758,6 +760,7 @@ async def change_password(
     if not limited.allowed:
         raise service.TooManyAttempts(limited.retry_after)
     _weak(body.new_password)
+    await reject_if_breached(body.new_password)
     wrong = AppError("invalid_credentials", "Your current password is incorrect.", 401)
     async with scoped_session(scope="identity", user_id=principal.user_id) as db:
         found = await credentials.get(db, principal.user_id)
@@ -788,3 +791,45 @@ async def change_password(
     return StatusMessage(
         status="password_changed", message="Password updated. Other devices were signed out."
     )
+
+
+@router.post("/reauthenticate", response_model=StatusMessage)
+async def reauthenticate(
+    body: ReauthenticateRequest,
+    principal: Principal = Depends(get_principal),
+) -> StatusMessage:
+    """Confirm current password or TOTP code to refresh step-up re-authentication window."""
+    limited = await ratelimit.hit("reauth", str(principal.user_id), 10, 900)
+    if not limited.allowed:
+        raise service.TooManyAttempts(limited.retry_after)
+    if not body.password and not body.totp_code:
+        raise AppError("validation_error", "Provide your password or authenticator code.", 422)
+    async with scoped_session(scope="identity", user_id=principal.user_id) as db:
+        cred = await credentials.get(db, principal.user_id)
+        verified = False
+        if body.password and cred and cred.password_hash:
+            verified = await verify_password_async(cred.password_hash, body.password)
+        if not verified and body.totp_code and cred and cred.totp_secret_enc:
+            secret = decrypt_secret(cred.totp_secret_enc, f"totp:{principal.user_id}")
+            step = verify_totp(secret, body.totp_code, cred.totp_last_step)
+            if step is not None:
+                cred.totp_last_step = step
+                verified = True
+        if not verified:
+            raise AppError(
+                "invalid_credentials", "Verification failed. Check your credentials.", 401
+            )
+        now = datetime.now(UTC)
+        await db.execute(
+            update(AuthSession)
+            .where(AuthSession.id == principal.session_id, AuthSession.user_id == principal.user_id)
+            .values(last_reauth_at=now)
+        )
+        record_platform(
+            db,
+            actor=principal.actor(),
+            action="auth.reauthenticated",
+            entity_type="session",
+            entity_id=principal.session_id,
+        )
+    return StatusMessage(status="reauthenticated", message="Identity confirmed.")

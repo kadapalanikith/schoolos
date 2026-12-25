@@ -1,0 +1,101 @@
+groups:
+  - name: schoolos-api-slo
+    rules:
+      - alert: SchoolOSApiErrorSpike
+        expr: |
+          sum(rate(schoolos_http_requests_total{status=~"5.."}[5m]))
+          / clamp_min(sum(rate(schoolos_http_requests_total[5m])), 1) > 0.01
+        for: 5m
+        labels: { severity: critical, service: api }
+        annotations:
+          summary: "API 5xx error rate exceeded 1% for 5 minutes"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#api-error-spike"
+
+      - alert: SchoolOSApiHighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum(rate(schoolos_http_request_duration_ms_bucket[5m])) by (le)) > 500
+        for: 10m
+        labels: { severity: warning, service: api }
+        annotations:
+          summary: "API p95 request latency exceeded 500ms for 10 minutes"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#elevated-latency"
+
+      - alert: SchoolOSDbConnectionsHigh
+        expr: pg_stat_activity_count / pg_settings_max_connections > 0.80
+        for: 5m
+        labels: { severity: critical, service: postgres }
+        annotations:
+          summary: "PostgreSQL active connections exceeded 80% of max_connections"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#database-connection-exhaustion"
+
+      - alert: SchoolOSDbStorageLow
+        expr: aws_rds_free_storage_space_average / aws_rds_allocated_storage < 0.15
+        for: 15m
+        labels: { severity: warning, service: postgres }
+        annotations:
+          summary: "RDS PostgreSQL free storage dropped below 15%"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#database-storage-pressure"
+
+      - alert: SchoolOSFailedBackgroundJobs
+        expr: schoolos_outbox_jobs{status="failed"} > 5
+        for: 5m
+        labels: { severity: warning, service: worker }
+        annotations:
+          summary: "Background job outbox has >5 failed jobs"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#failed-background-jobs"
+
+      - alert: SchoolOSStuckOutboxMessages
+        expr: schoolos_outbox_oldest_queued_seconds > 600
+        for: 10m
+        labels: { severity: critical, service: worker }
+        annotations:
+          summary: "Queued outbox messages have waited >10 minutes without worker processing"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#stuck-outbox"
+
+      - alert: SchoolOSPaymentReconciliationFailures
+        expr: increase(schoolos_payment_reconciliation_failures_total[1h]) > 0
+        for: 5m
+        labels: { severity: critical, service: finance }
+        annotations:
+          summary: "Payment reconciliation failures detected in the last hour"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#payment-reconciliation"
+
+      - alert: SchoolOSProviderDeliveryFailures
+        expr: rate(schoolos_notification_deliveries_total{status="failed"}[15m]) > 0.1
+        for: 15m
+        labels: { severity: warning, service: communication }
+        annotations:
+          summary: "Elevated SMS/WhatsApp/Email provider delivery failures"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#failed-notifications"
+
+      - alert: SchoolOSDiskExhaustion
+        expr: (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.15
+        for: 10m
+        labels: { severity: critical, service: infra }
+        annotations:
+          summary: "Host or volume disk space below 15%"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#disk-exhaustion"
+
+      - alert: SchoolOSBackupFailed
+        expr: time() - schoolos_last_successful_backup_timestamp_seconds > 90000
+        for: 15m
+        labels: { severity: critical, service: backup }
+        annotations:
+          summary: "No successful encrypted PostgreSQL backup in the last 25 hours"
+          runbook: "docs/BACKUP_AND_DISASTER_RECOVERY.md"
+
+      - alert: SchoolOSCertificateExpiring
+        expr: (probe_ssl_earliest_cert_expiry - time()) / 86400 < 21
+        for: 1h
+        labels: { severity: warning, service: tls }
+        annotations:
+          summary: "TLS certificate expires in less than 21 days"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#certificate-expiration"
+
+      - alert: SchoolOSSecurityAuthAnomaly
+        expr: sum(rate(schoolos_http_requests_total{status="403"}[5m])) > 2
+        for: 5m
+        labels: { severity: warning, service: security }
+        annotations:
+          summary: "Spike in HTTP 403 authorization/CSRF denials"
+          runbook: "docs/INCIDENT_RESPONSE_RUNBOOK.md#security-incident"

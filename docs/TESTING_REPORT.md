@@ -2,6 +2,24 @@
 
 **Rule:** a check is reported as passing only if it actually ran and passed in the stated session. Mocked or simulated components are labelled as such.
 
+# M5 (intelligence, security, scalability & production readiness) {#m5}
+
+**Date:** 2026-12-25 · **Branch:** `feat/m5-intelligence-security-launch` (from `origin/main` at `c353f2e`) · **Migration head:** `0008` · **Database:** PostgreSQL 17 (`FORCE RLS`, `schoolos_app`), Redis 7
+
+| Check | Result |
+|---|---|
+| Backend `ruff check .`, `ruff format --check .`, `mypy app` (126 files strict) | ✅ 0 warnings, 0 errors |
+| Backend pytest suite (real PostgreSQL 17 + Redis 7 on CI-equivalent `localhost`, `schoolos_app`) | ✅ **438 collected, 438 passed, 0 failed, 0 skipped, 0 deselected** (11m36s) |
+| Live Playwright browser audit (Chrome, production web + marketing + live M5 API) | ✅ Marketing + Web password/TOTP login + 8 authenticated routes incl. `/app/analytics`; per-request nonce CSP verified, **0 CSP violations**, **0 page errors**, cross-tenant `404` |
+| Live dependency audit + expiry enforcement (`pnpm audit`, `pip-audit`, `evaluate_dependency_audit.mjs`) | ✅ `2026-12-25`: `blocking=0, excepted=3, moderate_npm=9` (`EXIT=0`); `2027-01-06`: fails closed on expired Pillow (`EXIT=1`) |
+| Workflow lint (`actionlint` on `ci.yml`, `codeql.yml`, `security.yml`) | ✅ 0 errors |
+| JS/TS lint (`pnpm lint`: ESLint `--max-warnings=0` + Prettier) & `pnpm typecheck` | ✅ 0 warnings, 0 errors across all 9 workspaces |
+| JS unit tests (`pnpm test`) + dependency audit gate tests | ✅ **92 passed** + **9 passed** (101 JS tests) |
+| Web & marketing production builds (`next build` with nonce CSP middleware) | ✅ 91 web routes + 13 marketing routes built |
+| Mobile `expo-doctor` & Android/iOS Hermes exports | ✅ 20/20 checks; Android (5.8 MB, 3,622 modules) & iOS (5.8 MB, 3,627 modules) exported · **physical device testing not run** |
+| Encrypted backup & isolated restore drill (`scripts/ops/backup_and_restore_drill.ps1`) | ✅ 10.35 MB dump (`2.30s`), AES-256-CBC + PBKDF2, SHA-256 match, isolated restore (`12.18s`), 91/91 `FORCE RLS` tables & ledger intact (local drill only; cloud PITR/RPO/RTO unverified) |
+| Query profiling (`EXPLAIN ANALYZE`) & local load benchmarks (`run_load_and_profile.py`) | ✅ 6 queries `0.05–1.47 ms`; 50-VU probes **152.4 RPS**, p50 `71.0 ms`, p95 `895.0 ms` (-48.3%); 25-VU authenticated endpoints p95 `731–1,494 ms`, 0% errors (100-VU 15-min staging k6 test not run locally) |
+
 # M4 (finance and communication) {#m4}
 
 **Date:** 2026-12-24 · **Branch:** `feat/m4-finance-communications` (from `main` at `5fd9a02`) · **Migration head:** `0007` · **Machine:** Windows 11, Node 24.18, pnpm 11.22, Python 3.14, PostgreSQL 17, Redis 7 · synthetic records only

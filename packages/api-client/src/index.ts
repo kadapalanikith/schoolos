@@ -770,6 +770,46 @@ export function createApiClient(options: ClientOptions) {
       confirmEmail: (code: string) => post<Ops.ChannelPreference[]>("/api/v1/me/contact-preferences/email/confirm", { code }),
     },
 
+    /** M5: institutional intelligence, operational insights, and analytics reports. */
+    intelligence: {
+      admin: (
+        q: {
+          academic_year_id?: string;
+          class_id?: string;
+          section_id?: string;
+          from?: string;
+          to?: string;
+          period?: "daily" | "weekly" | "monthly";
+        } = {},
+      ) => get<Ops.AdminIntelligence>("/api/v1/intelligence/admin", q),
+      academic: (q: { academic_year_id?: string; class_id?: string; section_id?: string } = {}) =>
+        get<Ops.AcademicIntelligence>("/api/v1/intelligence/academic", q),
+      finance: (q: { from?: string; to?: string; class_id?: string; section_id?: string } = {}) =>
+        get<Ops.FinanceIntelligence>("/api/v1/intelligence/finance", q),
+      insights: () => get<Ops.InsightsResponse>("/api/v1/intelligence/insights"),
+      reportUrl: (kind: string, format: "csv" | "pdf", q: Query = {}) =>
+        `${baseUrl}/api/v1/intelligence/reports/${encodeURIComponent(kind)}${qs({ ...q, format })}`,
+    },
+
+    /** M5: DPDP parental consents and data-principal privacy requests. */
+    privacy: {
+      consents: () => get<Ops.GuardianConsentOut[]>("/api/v1/me/consents"),
+      recordConsent: (body: { student_id: string; purpose: string; status: "granted" | "withdrawn"; policy_version?: string }) =>
+        post<Ops.GuardianConsentOut>("/api/v1/me/consents", body),
+      myRequests: () => get<Ops.PrivacyRequestOut[]>("/api/v1/me/privacy-requests"),
+      submitRequest: (body: {
+        student_id?: string | null;
+        request_type: "access_export" | "correction" | "erasure" | "grievance";
+        description: string;
+      }) => post<Ops.PrivacyRequestOut>("/api/v1/me/privacy-requests", body),
+      exportData: () => get<Record<string, unknown>>("/api/v1/me/privacy-export"),
+      schoolRequests: (status_filter?: string) => get<Ops.PrivacyRequestOut[]>("/api/v1/school/privacy-requests", { status_filter }),
+      updateRequest: (
+        requestId: string,
+        body: { status: "submitted" | "in_review" | "completed" | "rejected"; resolution_note?: string },
+      ) => patch<Ops.PrivacyRequestOut>(`/api/v1/school/privacy-requests/${id(requestId)}`, body),
+    },
+
     /** Development only: the payment simulator's own page. These routes don't exist in production. */
     simulator: {
       order: (ref: string) => get<SimulatedOrder>(`/api/v1/dev/payments/${id(ref)}`),
