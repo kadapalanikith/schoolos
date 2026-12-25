@@ -152,6 +152,11 @@ class ChangePassword(Strict):
     new_password: str = Field(min_length=1, max_length=256)
 
 
+class ReauthenticateRequest(Strict):
+    password: str | None = Field(default=None, min_length=1, max_length=256)
+    totp_code: str | None = Field(default=None, min_length=6, max_length=10)
+
+
 class StatusMessage(BaseModel):
     status: str
     message: str | None = None

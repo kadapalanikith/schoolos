@@ -67,6 +67,12 @@ from app.models.identity import (
     User,
     UserCredential,
 )
+from app.models.m5 import (
+    FileDownloadAudit,
+    GuardianConsent,
+    PrivacyRequest,
+    StoredObject,
+)
 from app.models.operations import (
     AcademicYear,
     AttendanceCorrection,
@@ -140,8 +146,10 @@ __all__ = [
     "FeeReceipt",
     "FeeReconciliation",
     "FeeRefund",
+    "FileDownloadAudit",
     "FinanceSettings",
     "GradingScheme",
+    "GuardianConsent",
     "GuardianLink",
     "ImportBatch",
     "Invitation",
@@ -157,6 +165,7 @@ __all__ = [
     "Period",
     "PlatformAuditEvent",
     "PlatformRoleAssignment",
+    "PrivacyRequest",
     "ReminderRule",
     "ReportCard",
     "ReportCardExam",
@@ -169,6 +178,7 @@ __all__ = [
     "SchoolSettings",
     "Section",
     "StaffProfile",
+    "StoredObject",
     "Student",
     "StudentPhoto",
     "StudentStatusEvent",

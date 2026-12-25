@@ -8,6 +8,7 @@ school whose status allows access, or the platform role) — never from client i
 import uuid
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import Depends, Request
@@ -15,6 +16,7 @@ from sqlalchemy import select
 
 from app.auth import cookies
 from app.auth.sessions import resolve_access_token, resolve_web_session
+from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError
 from app.core.net import client_ip
 from app.core.rbac import MFA_REQUIRED_ROLES, Role, permissions_for
@@ -55,6 +57,7 @@ class Principal:
     membership: ActiveMembership | None
     permissions: frozenset[str] = field(default_factory=frozenset)
     ip: str | None = None
+    last_reauth_at: datetime | None = None
 
     @property
     def school_id(self) -> uuid.UUID:
@@ -146,6 +149,7 @@ async def _load_principal(request: Request, row: AuthSession) -> Principal | Non
                 mfa_verified=mfa,
             ),
             ip=client_ip(request),
+            last_reauth_at=row.last_reauth_at or row.mfa_verified_at or row.created_at,
         )
 
 
@@ -216,6 +220,28 @@ def require(*permissions: str) -> Callable[..., Coroutine[Any, Any, Principal]]:
         if not principal.permissions.issuperset(permissions):
             deny_if_school_closed(principal)
             raise ForbiddenError
+        return principal
+
+    return _dep
+
+
+def require_recent_auth(
+    *permissions: str, max_age_minutes: int | None = None
+) -> Callable[..., Coroutine[Any, Any, Principal]]:
+    """Step-up authorization for high-risk actions (gateway config, financial approvals,
+    erasure decisions). Requires recent password/MFA verification within the configured window."""
+    base_dep = require(*permissions)
+
+    async def _dep(principal: Principal = Depends(base_dep)) -> Principal:
+        window = max_age_minutes or get_settings().reauth_window_minutes
+        if principal.last_reauth_at is None or (
+            datetime.now(UTC) - principal.last_reauth_at > timedelta(minutes=window)
+        ):
+            raise AppError(
+                "reauth_required",
+                "Please confirm your password or authenticator code to continue.",
+                403,
+            )
         return principal
 
     return _dep

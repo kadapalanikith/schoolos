@@ -8,6 +8,8 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
+from app.core.observability import correlation_id_var, trace_id_var
+
 request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "request_id", default=None
 )
@@ -60,6 +62,8 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "msg": record.getMessage(),
             "request_id": request_id_var.get(),
+            "correlation_id": correlation_id_var.get(),
+            "trace_id": trace_id_var.get(),
         }
         extra = getattr(record, "ctx", None)
         if isinstance(extra, dict):

@@ -140,6 +140,8 @@ class CommunicationFile(IdMixin, TenantScopedMixin, Base):
     byte_size: Mapped[int]
     sha256: Mapped[str]
     data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    stored_object_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    scan_status: Mapped[str] = mapped_column(default="clean")
     uploaded_by: Mapped[uuid.UUID]
     created_at: Mapped[Created] = mapped_column(server_default=FetchedValue())
 

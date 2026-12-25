@@ -118,6 +118,27 @@ class Settings(BaseSettings):
     # Public address of this API, shown to admins as the webhook URL to register.
     public_api_url: str = "http://localhost:8000"
 
+    # --- M5: Secure attachment object storage & malware scanning ----------------------------
+    storage_backend: Literal["local_encrypted", "s3"] = "local_encrypted"
+    storage_local_dir: str = ".schoolos_objects"
+    storage_s3_bucket: str | None = None
+    storage_s3_region: str = "ap-south-1"
+    storage_s3_endpoint: str | None = None
+    storage_s3_access_key_id: str | None = None
+    storage_s3_secret_access_key: SecretStr | None = None
+    storage_kms_key_id: str | None = None
+    storage_download_url_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+
+    malware_scanner: Literal["signature", "clamav"] = "signature"
+    clamav_host: str = "127.0.0.1"
+    clamav_port: int = Field(default=3310, ge=1, le=65535)
+    clamav_timeout_seconds: float = 10.0
+
+    # --- M5: Security hardening & observability ---------------------------------------------
+    breached_password_check: bool = False
+    reauth_window_minutes: int = Field(default=15, ge=1, le=120)
+    metrics_token: SecretStr | None = None
+
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
