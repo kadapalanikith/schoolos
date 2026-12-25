@@ -1,0 +1,5 @@
+full_name,date_of_birth,gender,class_name,section_name,guardian_name,guardian_phone,guardian_relationship,admission_category
+Aarav Reddy (Synthetic),2014-06-15,male,Class 6,A,Ramesh Reddy (Synthetic),+919000000001,father,general
+Ananya Sharma (Synthetic),2014-08-22,female,Class 6,A,Lakshmi Sharma (Synthetic),+919000000002,mother,general
+Karthik Naidu (Synthetic),2013-03-10,male,Class 7,A,Suresh Naidu (Synthetic),+919000000003,father,scholarship
+Diya Rao (Synthetic),2013-11-05,female,Class 7,B,Padma Rao (Synthetic),+919000000004,mother,general

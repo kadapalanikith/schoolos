@@ -41,3 +41,4 @@ Thumbs.db
 # local QA artefacts
 /qa-output/
 dist-check
+.schoolos_objects/

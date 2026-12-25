@@ -352,3 +352,15 @@ This partly closes the P1 gap "OpenAPI → generated TS client" for M2's surface
 ## TD-061: Controlled parent–school conversations; no child–adult direct messaging
 **Status:** Accepted (M4)
 **Decision:** Conversations are bound to a verified guardian–student relationship. Teachers can message only verified guardians of students in their actively assigned sections; administrators can oversee, escalate, and close threads; students have no direct-messaging access (`403`).
+
+### TD-062: Institutional Intelligence & Explainable Rules (M5)
+**Decision:** All institutional analytics (`GET /api/v1/intelligence/*`) query authoritative operational, published academic, and financial ledger tables directly with migration `0008` composite indexes. Operational insights use deterministic, explainable rules with supporting data and comparison windows; opaque AI student risk scores and automated disciplinary decisions are prohibited.
+
+### TD-063: Per-Request Nonce Content Security Policy (M5)
+**Decision:** `apps/web/src/middleware.ts` generates a 128-bit cryptographic nonce per request (`script-src 'self' 'nonce-<nonce>' 'strict-dynamic'`), removing `'unsafe-inline'` from production `script-src`, and passes `x-nonce` to `apps/web/src/app/layout.tsx` for the inline theme bootstrap script.
+
+### TD-064: Encrypted Object Storage & Fail-Closed Malware Scanning (M5)
+**Decision:** Attachments use a backend-agnostic `ObjectStorageBackend` (`LocalEncryptedStorage` AES-256-GCM for dev/CI; `S3ObjectStorage` with SSE-KMS for production) and fail-closed `MalwareScanner` (`ClamAVScanner` TCP `INSTREAM` for production; `SignatureScanner` for dev/CI). Downloads require `scan_status == 'clean'`, valid short-lived HMAC signed tokens, active tenant session, and append-only `file_download_audits` logging. Existing BYTEA columns in `academic_files`/`communication_files` remain intact during additive migration `0008`.
+
+### TD-065: Step-Up Re-Authentication & DPDP Consent/Rights Tables (M5)
+**Decision:** High-risk actions (such as privacy request resolution) enforce `require_recent_auth()` backed by `sessions.last_reauth_at` and `POST /api/v1/auth/reauthenticate`. Verifiable parental consents (`guardian_consents`) and Data Principal requests (`privacy_requests`) are tenant-isolated with `FORCE ROW LEVEL SECURITY` and audited in `audit_events`.

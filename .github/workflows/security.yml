@@ -1,0 +1,68 @@
+name: Security & SBOM
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  secret-scan:
+    name: Secret scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@cb7149b6c7a08749576f400f39e8c3a32049e0f2 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  iac-and-container-scan:
+    name: IaC & Container scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build API container image
+        run: docker build -f infrastructure/docker/api.Dockerfile -t schoolos-api:ci apps/api
+      - name: Trivy config scan (Dockerfile + Terraform + Compose)
+        uses: aquasecurity/trivy-action@b6643a29fcbd0f34b6155bc96550a8b489b5539e # 0.30.0
+        with:
+          scan-type: config
+          scan-ref: infrastructure/
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Trivy container image scan (HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@b6643a29fcbd0f34b6155bc96550a8b489b5539e # 0.30.0
+        with:
+          image-ref: schoolos-api:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "0"
+          format: table
+
+  sbom:
+    name: SBOM generation (CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Generate CycloneDX SBOM via Anchore Syft
+        uses: anchore/sbom-action@78fc58e266e87a38d4194b2137a3d4e9bcaf7ca1 # v0.18.0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: schoolos-sbom.cdx.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: schoolos-sbom
+          path: schoolos-sbom.cdx.json
+          retention-days: 30

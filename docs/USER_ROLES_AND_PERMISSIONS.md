@@ -167,7 +167,7 @@ Migration `0007` adds the `accountant` role (MFA required) and granular finance 
 
 ## 5. Sensitive actions that must be audited
 
-Role or membership changes; guardian link creation or verification; student admission, transfer or deletion; attendance corrections after submission; marks changes after entry; marks publication; fee concessions and receipt cancellation; data exports; school status changes; platform support access.
+Role or membership changes; guardian link creation or verification; student admission, transfer or deletion; attendance corrections after submission; marks changes after entry; marks publication; fee concessions and receipt cancellation; data exports (including DPDP personal data exports); school status changes; platform support access; attachment uploads, downloads (allowed and denied in `file_download_audits`), and deletions; verifiable parental consent grants/withdrawals; privacy request resolutions (step-up re-authentication required via `require_recent_auth`).
 
 ## 6. Navigation by role
 

@@ -58,3 +58,11 @@ The M3 brief covered academics only, so the fee and communication items planned 
 - Infrastructure as code, staging and production, monitoring and alerting, backups and restore drills.
 - OWASP ASVS L2 review, penetration test, DPDP legal review, incident runbook.
 - Pilot onboarding: the first pilot school.
+
+## M5 — Intelligence, Security, Scalability & Production Readiness (Implemented on `feat/m5-intelligence-security-launch`)
+
+- Institutional intelligence dashboards (school admin, academic, authoritative ledger-based financial intelligence), explainable operational insights, and CSV/PDF report exports.
+- Security hardening: per-request cryptographic nonce CSP (`apps/web/src/middleware.ts`), breached-password screening (offline denylist + HIBP k-anonymity), step-up re-authentication (`require_recent_auth`), Gitleaks/Trivy/CycloneDX SBOM CI.
+- Secure attachment storage (`LocalEncryptedStorage` AES-256-GCM + `S3ObjectStorage` SSE-KMS), fail-closed malware scanning (`ClamAVScanner` + `SignatureScanner`), quarantine lifecycle, short-lived signed download URLs, and append-only `file_download_audits`.
+- Observability (`X-Correlation-ID`, W3C `traceparent`, `/health/detailed`, Prometheus `/health/metrics`, 12 alert rules), tested encrypted backup & isolated restore drill, Terraform `ap-south-1` IaC, AWS cost estimate, DPDP Act/Rules 2025 consent & privacy-request workflows, and Sri Balmiki High School pilot runbook.
+- **Launch status:** Engineering complete; real school data remains blocked pending Gate B (vendor approvals, physical mobile testing, AWS/ClamAV provisioning, DPDP legal sign-off, independent pentest) and Gate C (pilot training & approval).

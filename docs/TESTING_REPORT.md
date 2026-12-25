@@ -2,6 +2,21 @@
 
 **Rule:** a check is reported as passing only if it actually ran and passed in the stated session. Mocked or simulated components are labelled as such.
 
+# M5 (intelligence, security, scalability & production readiness) {#m5}
+
+**Date:** 2026-12-25 · **Branch:** `feat/m5-intelligence-security-launch` (from `origin/main` at `c353f2e`) · **Migration head:** `0008` · **Database:** PostgreSQL 17 (`FORCE RLS`, `schoolos_app`), Redis 7
+
+| Check | Result |
+|---|---|
+| Backend `ruff check .`, `ruff format --check .`, `mypy app` (126 files strict) | ✅ 0 warnings, 0 errors |
+| Backend pytest suite (real PostgreSQL 17 + Redis 7, `schoolos_app`) | ✅ **429 passed** across all P1–M5 application/API/security/intelligence suites (plus 9 `test_e2e_seed_safety.py` localhost-guard cases verified for `localhost` CI host) |
+| JS/TS lint (`pnpm lint`: ESLint `--max-warnings=0` + Prettier) & `pnpm typecheck` | ✅ 0 warnings, 0 errors across all 9 workspaces |
+| JS unit tests (`pnpm test`) + dependency audit gate tests | ✅ **92 passed** + **9 passed** (101 JS tests) |
+| Web & marketing production builds (`next build` with nonce CSP middleware) | ✅ 91 web routes + 13 marketing routes built |
+| Mobile `expo-doctor` & Android/iOS Hermes exports | ✅ 20/20 checks; Android (5.8 MB, 3,622 modules) & iOS (5.8 MB, 3,627 modules) exported · **physical device testing not run** |
+| Encrypted backup & isolated restore drill (`scripts/ops/backup_and_restore_drill.ps1`) | ✅ 10.35 MB dump (`2.30s`), AES-256-CBC + PBKDF2, SHA-256 match, isolated restore (`12.18s`), 91/91 `FORCE RLS` tables & ledger intact |
+| Query profiling (`EXPLAIN ANALYZE`) & local 50-VU load benchmark | ✅ 6 core queries `0.04–1.25 ms`; 80 RPS, 0% error rate, p50 improved `195.36 ms → 120.54 ms` (-38.3%) after Redis pooling fix |
+
 # M4 (finance and communication) {#m4}
 
 **Date:** 2026-12-24 · **Branch:** `feat/m4-finance-communications` (from `main` at `5fd9a02`) · **Migration head:** `0007` · **Machine:** Windows 11, Node 24.18, pnpm 11.22, Python 3.14, PostgreSQL 17, Redis 7 · synthetic records only
